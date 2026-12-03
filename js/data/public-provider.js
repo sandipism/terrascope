@@ -34,7 +34,7 @@
   }
   const unavailable = (err, what) => ({
     status: 'unavailable',
-    summary: `${what} could not be loaded: ${err && err.message ? err.message : 'unknown error'} Try generating the report again.`,
+    summary: `${what} could not be loaded: ${err && err.message ? err.message : 'unknown error'}${err && err.permanent ? '' : ' Try generating the report again.'}`,
     facts: [], observations: [], evidence: [], resolution: 'No result.'
   });
   const notConnected = (label, note) => ({
@@ -232,6 +232,41 @@
     };
   }
 
+  function soilResult(soil) {
+    const evidence = [{
+      label: 'NARC soil map',
+      detail: `National Soil Science Research Centre, Nepal Agricultural Research Council · cropland only · retrieved ${soil.retrievedAt.slice(0, 10)}`,
+      url: 'https://soil.narc.gov.np/soil/soilapidoc/',
+      connected: true
+    }];
+    if (!soil.covered) {
+      return {
+        status: 'none-found', basis: 'NARC soil map',
+        summary: 'The NARC soil map has no data here. It covers cropland only, and this location is not mapped as cropland.',
+        facts: [{ label: 'NARC response', value: soil.message }], observations: [], evidence,
+        resolution: 'Cropland only.'
+      };
+    }
+    const r = x => (x.rating ? `${x.value} (${x.rating})` : x.value);
+    const facts = [
+      { label: 'Texture', value: soil.texture ? `${soil.texture}` : 'Not classified', note: `Sand ${soil.sand.toFixed(0)}% · silt ${soil.silt.toFixed(0)}% · clay ${soil.clay.toFixed(0)}% (USDA texture class calculated by TerraScope).` },
+      { label: 'Parent material', value: soil.parent || 'Not recorded' },
+      { label: 'pH', value: r(soil.ph) },
+      { label: 'Organic matter', value: r(soil.organicMatter) },
+      { label: 'Total nitrogen', value: r(soil.nitrogen) },
+      { label: 'Phosphorus (P₂O₅)', value: r(soil.phosphorus) },
+      { label: 'Potassium', value: r(soil.potassium) },
+      { label: 'Boron / zinc', value: `${r(soil.boron)} / ${r(soil.zinc)}` },
+      { label: 'Mapped in', value: [soil.palika, soil.district].filter(Boolean).join(', ') || '—' }
+    ];
+    return {
+      status: 'available', basis: 'NARC soil map',
+      summary: `NARC maps ${soil.texture ? soil.texture.toLowerCase() + ' ' : ''}topsoil${soil.parent ? ` on ${soil.parent.toLowerCase()} parent material` : ''}, pH ${r(soil.ph)}. This is agricultural soil data, not a geotechnical assessment.`,
+      facts, observations: [], evidence,
+      resolution: 'Mapped estimates for cropland; ratings (Low/Medium/High) are NARC\'s own.'
+    };
+  }
+
   function incidentResult(inc, method) {
     const cfg = method.incidents;
     const list = inc.incidents;
@@ -316,7 +351,7 @@
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
     const steps = ['Checking site inputs', 'Loading elevation, landslide map, incident records and OpenStreetMap', 'Searching a wider area where nothing was found nearby', 'Calculating distances and terrain statistics', 'Assembling report'];
-    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD';
+    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD, NARC soil';
     return {
       id: 'public', label, isLive: true, steps, method,
       async screen(request) {
@@ -332,7 +367,7 @@
         }
         progress({ step: 1, total: steps.length, label: steps[1] });
         let pass2 = false;
-        const [demRes, osmRes, lsRes, incRes] = await Promise.allSettled([
+        const [demRes, osmRes, lsRes, incRes, soilRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
@@ -342,7 +377,8 @@
             onStatus: note => progress({ step: pass2 ? 2 : 1, total: steps.length, label: steps[pass2 ? 2 : 1], note })
           }),
           method.landslide ? TS.sources.landslide.screen(site[0], site[1], method.landslide) : Promise.reject(new Error('Not configured.')),
-          method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.'))
+          method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.')),
+          method.soil ? TS.sources.soil.fetchSoil(site[0], site[1], method.soil) : Promise.reject(new Error('Not configured.'))
         ]);
         progress({ step: 3, total: steps.length, label: steps[3] });
 
@@ -375,8 +411,7 @@
         const inc = incRes.status === 'fulfilled' ? incRes.value : null;
         categories.landslide = lsRes.status === 'fulfilled' ? landslideResult(lsRes.value, method) : unavailable(lsRes.reason, 'The landslide susceptibility map');
         categories.hazards = inc ? incidentResult(inc, method) : unavailable(incRes.reason, 'BIPAD incident records');
-        const p = method.pending;
-        categories.soil = notConnected(p.soil.label, p.soil.note);
+        categories.soil = soilRes.status === 'fulfilled' ? soilResult(soilRes.value) : unavailable(soilRes.reason, 'NARC soil data');
 
         progress({ step: 4, total: steps.length, label: steps[4] });
         return {

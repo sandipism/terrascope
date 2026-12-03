@@ -78,7 +78,7 @@
     const list = [];
     if (!provider.isLive) list.push('No live dataset is connected. Content in every section except parcel shape is illustrative sample wording, not analysis of this site.');
     else {
-      list.push('Results use public data: OpenStreetMap (mapped by volunteers; completeness varies across Nepal), global elevation data of roughly 30 m resolution, the METEOR landslide susceptibility map (about 90–100 m grid, 2020), and BIPAD incident records. They are indicative and can be incomplete, coarse or out of date.');
+      list.push('Results use public data: OpenStreetMap (mapped by volunteers; completeness varies across Nepal), global elevation data of roughly 30 m resolution, landslide susceptibility maps, BIPAD incident records, and NARC soil data for cropland. They are indicative and can be incomplete, coarse or out of date.');
       list.push('Distances are straight lines, measured from the outline where one is supplied (roads and waterways) or from the site point (facilities). They are not travel distances or times.');
       const missing = categories.filter(c => c.result.status === 'not-connected').map(c => c.title.toLowerCase());
       if (missing.length) list.push(`Not connected yet: ${missing.join(', ')}, and flood hazard maps. These sections contain no findings.`);

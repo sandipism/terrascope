@@ -33,7 +33,7 @@ TerraScope now uses **public data, fetched directly by the browser**. There is n
 | Landslide susceptibility | 1) WRRDC map (Pradhan, Ghimire & Bishwas 2025) via a hosted copy; 2) METEOR 2020 maps | **Reader ready**; WRRDC needs the data exported (see the [`data-tools` branch](https://github.com/sandipism/terrascope/tree/data-tools)); METEOR blocked by its server (see below) |
 | Recorded hazard events | BIPAD portal incident API (landslide, flood, inundation, erosion, heavy rainfall, GLOF, avalanche, earthquake within 5 km) | **Live** |
 | Open space nearby | OpenStreetMap areas (parks, grounds, school grounds, grass, meadow) with size; assembly points | **Live** |
-| Soil context | — | Not connected |
+| Soil context | NARC soil API (pH, organic matter, nutrients, texture, parent material; cropland only) | **Needs the relay** (NARC sends no CORS header) |
 
 If one source fails (offline, rate-limited), only its sections show "Could not load"; the rest of the report still works.
 
@@ -76,6 +76,20 @@ the data is open (ODbL). The code is complete and will start working as soon as 
 How it reads the map: the raw model value comes from WMS GetFeatureInfo; the class (Very low to
 Very high) comes from the publisher's own map colours, matched to their legend. No class
 thresholds are invented. The grid is about 90–100 m (measured by sampling the service).
+
+### NARC soil data and the relay
+
+The NARC soil API (https://soil.narc.gov.np/soil/soilapidoc/) covers **cropland only** and describes
+agricultural topsoil, not geotechnical conditions. Its server sends no CORS header, so browsers on
+your site can't read it directly. A tiny relay fixes this, and also the METEOR map's duplicated header:
+
+1. Create a free Cloudflare account, then a Worker, and paste in `relay/cloudflare-worker.js` from the
+   [`data-tools` branch](https://github.com/sandipism/terrascope/tree/data-tools/relay).
+2. Deploy it. You get a URL like `https://terrascope-relay.<you>.workers.dev`.
+3. In `js/data/method.js` set `soil.relay` to `'https://terrascope-relay.<you>.workers.dev/?url='`.
+
+The relay only forwards to an allowlist of data hosts, so it can't be used as an open proxy.
+Until it's set up, the soil section explains that the relay is missing.
 
 ### BIPAD incident records
 

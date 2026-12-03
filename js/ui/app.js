@@ -197,7 +197,7 @@
         : !b ? { s: 'optional', t: 'Boundary', d: 'Optional · parcel checks will be skipped' }
           : b.isSample ? { s: 'warn', t: 'Boundary', d: 'Sample outline: figures won’t describe your plot' }
             : { s: 'ok', t: 'Boundary', d: BOUNDARY_LABEL[b.source] });
-      items.push(provider.isLive ? { s: 'ok', t: 'Data', d: `${provider.label}. Soil and flood hazard maps are not connected yet.` }
+      items.push(provider.isLive ? { s: 'ok', t: 'Data', d: `${provider.label}. Flood hazard maps are not connected yet.` }
         : { s: 'warn', t: 'Data', d: 'Demo mode: category content will be illustrative' });
 
       const ICON = { ok: '✓', warn: '!', missing: '✕', optional: '○' };

@@ -56,9 +56,9 @@
     },
     {
       id: 'soil', group: 'hazard', title: 'Soil context', icon: '◉', tone: 'soil',
-      summary: 'Regional soil map information',
-      checks: 'What regional soil maps indicate for the wider area, as background for a later ground investigation.',
-      uncertainty: 'Soil maps describe broad units over large areas. They do not show conditions on a specific plot and are not a substitute for a geotechnical investigation.',
+      summary: 'NARC soil map (cropland)',
+      checks: 'Topsoil texture, parent material and fertility (pH, organic matter, nutrients) from the NARC soil map, where the site is mapped as cropland.',
+      uncertainty: 'NARC data describe agricultural topsoil on cropland, estimated from sampling and mapping. They do not describe deeper ground, bearing capacity or slope stability, cover only cropland, and are not a substitute for a geotechnical investigation.',
       questions: [
         'Is there any sign of filled ground, old ponds, former paddy land or dumped material on the plot?',
         'What foundations did neighbouring buildings need, and have any shown cracking or settlement?',

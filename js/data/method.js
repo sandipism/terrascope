@@ -180,9 +180,12 @@
       sharedPointThreshold: 3    // incidents sharing exact coordinates with this many others are flagged as approximate
     },
 
-    /* Sources not connected yet. Fill in when available and add a source module. */
-    pending: {
-      soil: { label: 'Soil map', note: 'Not connected.' }
+    /* Soil: NARC soil API (cropland only). Its server sends no CORS header, so set `relay`
+       to your relay URL prefix (the target URL is appended, URL-encoded), e.g.
+       'https://terrascope-relay.<your-subdomain>.workers.dev/?url='. See the README. */
+    soil: {
+      api: 'https://soil.narc.gov.np/soil/api/soildata',
+      relay: null
     }
   };
 })(window.TerraScope = window.TerraScope || {});

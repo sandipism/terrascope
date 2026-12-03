@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./js/vendor/leaflet/leaflet.css?v=2026.12.03-2" />
-  <link rel="stylesheet" href="./css/terrascope.css?v=2026.12.03-2" />
+  <link rel="stylesheet" href="./js/vendor/leaflet/leaflet.css?v=2026.12.03-3" />
+  <link rel="stylesheet" href="./css/terrascope.css?v=2026.12.03-3" />
   <style>
     /* Host-page styles only. The feature itself is styled by css/terrascope.css. */
     body { margin: 0; background: #f6f7f3; }
@@ -21,36 +21,37 @@
   <div id="terrascope"></div>
 
   <!-- Core (no dependencies, no build step). Order matters. -->
-  <script src="./js/core/util.js?v=2026.12.03-2"></script>
-  <script src="./js/core/units.js?v=2026.12.03-2"></script>
-  <script src="./js/core/geo.js?v=2026.12.03-2"></script>
+  <script src="./js/core/util.js?v=2026.12.03-3"></script>
+  <script src="./js/core/units.js?v=2026.12.03-3"></script>
+  <script src="./js/core/geo.js?v=2026.12.03-3"></script>
   <!-- Method (edit thresholds here), product content, data sources and providers. -->
-  <script src="./js/data/method.js?v=2026.12.03-2"></script>
-  <script src="./js/data/categories.js?v=2026.12.03-2"></script>
-  <script src="./js/data/sources/terrain-tiles.js?v=2026.12.03-2"></script>
-  <script src="./js/data/sources/overpass.js?v=2026.12.03-2"></script>
-  <script src="./js/data/sources/landslide.js?v=2026.12.03-2"></script>
-  <script src="./js/data/sources/bipad.js?v=2026.12.03-2"></script>
-  <script src="./js/data/analysis/terrain.js?v=2026.12.03-2"></script>
-  <script src="./js/data/analysis/proximity.js?v=2026.12.03-2"></script>
-  <script src="./js/data/public-provider.js?v=2026.12.03-2"></script>
-  <script src="./js/data/demo-provider.js?v=2026.12.03-2"></script>
+  <script src="./js/data/method.js?v=2026.12.03-3"></script>
+  <script src="./js/data/categories.js?v=2026.12.03-3"></script>
+  <script src="./js/data/sources/terrain-tiles.js?v=2026.12.03-3"></script>
+  <script src="./js/data/sources/overpass.js?v=2026.12.03-3"></script>
+  <script src="./js/data/sources/landslide.js?v=2026.12.03-3"></script>
+  <script src="./js/data/sources/bipad.js?v=2026.12.03-3"></script>
+  <script src="./js/data/sources/soil.js?v=2026.12.03-3"></script>
+  <script src="./js/data/analysis/terrain.js?v=2026.12.03-3"></script>
+  <script src="./js/data/analysis/proximity.js?v=2026.12.03-3"></script>
+  <script src="./js/data/public-provider.js?v=2026.12.03-3"></script>
+  <script src="./js/data/demo-provider.js?v=2026.12.03-3"></script>
   <!-- Report building and rendering. -->
-  <script src="./js/report/report-model.js?v=2026.12.03-2"></script>
-  <script src="./js/report/report-render.js?v=2026.12.03-2"></script>
+  <script src="./js/report/report-model.js?v=2026.12.03-3"></script>
+  <script src="./js/report/report-render.js?v=2026.12.03-3"></script>
   <!-- UI. Leaflet is bundled locally (BSD-2-Clause). -->
-  <script src="./js/vendor/leaflet/leaflet.js?v=2026.12.03-2"></script>
-  <script src="./js/ui/map-config.js?v=2026.12.03-2"></script>
-  <script src="./js/ui/templates.js?v=2026.12.03-2"></script>
-  <script src="./js/ui/map-view.js?v=2026.12.03-2"></script>
-  <script src="./js/ui/leaflet-map-view.js?v=2026.12.03-2"></script>
-  <script src="./js/ui/app.js?v=2026.12.03-2"></script>
+  <script src="./js/vendor/leaflet/leaflet.js?v=2026.12.03-3"></script>
+  <script src="./js/ui/map-config.js?v=2026.12.03-3"></script>
+  <script src="./js/ui/templates.js?v=2026.12.03-3"></script>
+  <script src="./js/ui/map-view.js?v=2026.12.03-3"></script>
+  <script src="./js/ui/leaflet-map-view.js?v=2026.12.03-3"></script>
+  <script src="./js/ui/app.js?v=2026.12.03-3"></script>
   <script>
     // Live public data by default. Add ?demo to use illustrative sample content instead
     // (works offline), and ?demo&demo-error to see the error state on the first attempt.
     // Bump TERRASCOPE_VERSION (and the ?v= on every file above) with each release so browsers
     // fetch the new files instead of a cached copy.
-    window.TERRASCOPE_VERSION = '2026.12.03-2';
+    window.TERRASCOPE_VERSION = '2026.12.03-3';
     const params = new URLSearchParams(location.search);
     TerraScope.mount('#terrascope', {
       provider: params.has('demo') ? TerraScope.providers.demo : TerraScope.providers.createPublicProvider(),
