@@ -56,9 +56,9 @@
     },
     {
       id: 'soil', group: 'hazard', title: 'Soil context', icon: '◉', tone: 'soil',
-      summary: 'NARC soil map (cropland)',
-      checks: 'Topsoil texture, parent material and fertility (pH, organic matter, nutrients) from the NARC soil map, where the site is mapped as cropland.',
-      uncertainty: 'NARC data describe agricultural topsoil on cropland, estimated from sampling and mapping. They do not describe deeper ground, bearing capacity or slope stability, cover only cropland, and are not a substitute for a geotechnical investigation.',
+      summary: 'SoilGrids (all Nepal) and NARC (cropland)',
+      checks: 'Soil texture at the surface and at 60–100 cm, pH, organic carbon, bulk density and gravel content for anywhere in Nepal (SoilGrids), plus NARC fertility data where the site is cropland.',
+      uncertainty: 'SoilGrids is a global model at 250 m with wide uncertainty at plot scale and leaves built-up areas blank. NARC data cover cropland only. Neither describes bearing capacity, fill or slope stability, and neither replaces a geotechnical investigation.',
       questions: [
         'Is there any sign of filled ground, old ponds, former paddy land or dumped material on the plot?',
         'What foundations did neighbouring buildings need, and have any shown cracking or settlement?',

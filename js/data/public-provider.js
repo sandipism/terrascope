@@ -232,38 +232,68 @@
     };
   }
 
-  function soilResult(soil) {
-    const evidence = [{
-      label: 'NARC soil map',
-      detail: `National Soil Science Research Centre, Nepal Agricultural Research Council · cropland only · retrieved ${soil.retrievedAt.slice(0, 10)}`,
-      url: 'https://soil.narc.gov.np/soil/soilapidoc/',
-      connected: true
-    }];
-    if (!soil.covered) {
+  /* Soil: NARC (cropland, measured-based fertility) and SoilGrids (all of Nepal, modelled). */
+  function soilResult(narcRes, sgRes) {
+    const narc = narcRes.status === 'fulfilled' ? narcRes.value : null;
+    const sg = sgRes.status === 'fulfilled' ? sgRes.value : null;
+    const facts = [], observations = [], evidence = [];
+    const r = x => (x.rating ? `${x.value} (${x.rating})` : x.value);
+    const f1 = v => (v == null ? '—' : v.toFixed(1));
+    let summary = '';
+
+    if (narc && narc.covered) {
+      facts.push(
+        { label: 'Topsoil texture (NARC)', value: narc.texture || 'Not classified', note: `Sand ${narc.sand.toFixed(0)}% · silt ${narc.silt.toFixed(0)}% · clay ${narc.clay.toFixed(0)}%.` },
+        { label: 'Parent material (NARC)', value: narc.parent || 'Not recorded' },
+        { label: 'pH (NARC)', value: r(narc.ph) },
+        { label: 'Organic matter (NARC)', value: r(narc.organicMatter) },
+        { label: 'Nitrogen / P₂O₅ / potassium (NARC)', value: `${r(narc.nitrogen)} · ${r(narc.phosphorus)} · ${r(narc.potassium)}` },
+        { label: 'Boron / zinc (NARC)', value: `${r(narc.boron)} / ${r(narc.zinc)}` }
+      );
+      summary = `NARC maps ${narc.texture ? narc.texture.toLowerCase() + ' ' : ''}topsoil${narc.parent ? ` on ${narc.parent.toLowerCase()} parent material` : ''}, pH ${r(narc.ph)}.`;
+    }
+    if (narc) {
+      evidence.push({ label: 'NARC soil map', detail: `National Soil Science Research Centre, NARC · cropland only${narc.covered ? '' : ' · no data at this location (not cropland)'} · retrieved ${narc.retrievedAt.slice(0, 10)}`, url: 'https://soil.narc.gov.np/soil/soilapidoc/', connected: true });
+    } else {
+      evidence.push({ label: 'NARC soil map', detail: `Could not be loaded: ${narcRes.reason && narcRes.reason.message}`, url: 'https://soil.narc.gov.np/soil/soilapidoc/', connected: false });
+    }
+
+    if (sg && sg.covered) {
+      const v = sg.values;
+      const top = sg.textureAt('0-5cm'), sub = sg.textureAt('60-100cm');
+      facts.push(
+        { label: 'Topsoil texture, 0–5 cm (SoilGrids)', value: top || '—', note: `Sand ${f1(v.sand['0-5cm'])}% · silt ${f1(v.silt['0-5cm'])}% · clay ${f1(v.clay['0-5cm'])}%.` },
+        { label: 'Subsoil texture, 60–100 cm (SoilGrids)', value: sub || '—', note: `Sand ${f1(v.sand['60-100cm'])}% · silt ${f1(v.silt['60-100cm'])}% · clay ${f1(v.clay['60-100cm'])}%.` },
+        { label: 'pH, 0–5 cm (SoilGrids)', value: f1(v.phh2o['0-5cm']) },
+        { label: 'Organic carbon, 0–5 cm (SoilGrids)', value: `${f1(v.soc['0-5cm'])} g/kg` },
+        { label: 'Bulk density, 15–30 / 60–100 cm (SoilGrids)', value: `${v.bdod['15-30cm'] == null ? '—' : v.bdod['15-30cm'].toFixed(2)} / ${v.bdod['60-100cm'] == null ? '—' : v.bdod['60-100cm'].toFixed(2)} g/cm³` },
+        { label: 'Gravel and stones, 15–30 / 60–100 cm (SoilGrids)', value: `${f1(v.cfvo['15-30cm'])} / ${f1(v.cfvo['60-100cm'])} % by volume` }
+      );
+      if (sg.distanceM > 0) observations.push(`SoilGrids leaves built-up areas blank, so these values come from the nearest modelled cell, about ${fmtD(sg.distanceM)} to the ${sg.direction}.`);
+      if (!summary) summary = `SoilGrids estimates ${top ? top.toLowerCase() : 'unclassified'} topsoil and ${sub ? sub.toLowerCase() : 'unclassified'} subsoil (60–100 cm), pH ${f1(v.phh2o['0-5cm'])}.`;
+      else summary += ` SoilGrids estimates ${sub ? sub.toLowerCase() : 'unclassified'} subsoil at 60–100 cm.`;
+    }
+    evidence.push(sg
+      ? { label: 'SoilGrids 2.0', detail: `ISRIC – World Soil Information · modelled, 250 m · Poggio et al. (2021) · CC-BY 4.0${sg.covered ? '' : ' · no modelled cell within 1.5 km'} · retrieved ${sg.retrievedAt ? sg.retrievedAt.slice(0, 10) : ''}`, url: 'https://soilgrids.org', connected: true }
+      : { label: 'SoilGrids 2.0', detail: `Could not be loaded: ${sgRes.reason && sgRes.reason.message}`, url: 'https://soilgrids.org', connected: false });
+
+    const any = (narc && narc.covered) || (sg && sg.covered);
+    if (!any) {
+      const failed = !sg; // SoilGrids covers all of Nepal, so no result from it means it failed
       return {
-        status: 'no-coverage', basis: 'NARC soil map (cropland only)',
-        summary: 'The NARC soil map has no data here. It covers cropland only, and this location is not mapped as cropland.',
-        facts: [{ label: 'NARC response', value: soil.message }], observations: [], evidence,
-        resolution: 'Cropland only.'
+        status: failed ? 'unavailable' : 'no-coverage', basis: 'NARC and SoilGrids',
+        summary: failed
+          ? `Soil data could not be loaded: ${sgRes.reason && sgRes.reason.message ? sgRes.reason.message : 'SoilGrids did not respond.'} Try generating the report again.`
+          : 'Neither soil source has data within 1.5 km (the area may be densely built-up, water or ice).',
+        facts, observations, evidence, resolution: '—'
       };
     }
-    const r = x => (x.rating ? `${x.value} (${x.rating})` : x.value);
-    const facts = [
-      { label: 'Texture', value: soil.texture ? `${soil.texture}` : 'Not classified', note: `Sand ${soil.sand.toFixed(0)}% · silt ${soil.silt.toFixed(0)}% · clay ${soil.clay.toFixed(0)}% (USDA texture class calculated by TerraScope).` },
-      { label: 'Parent material', value: soil.parent || 'Not recorded' },
-      { label: 'pH', value: r(soil.ph) },
-      { label: 'Organic matter', value: r(soil.organicMatter) },
-      { label: 'Total nitrogen', value: r(soil.nitrogen) },
-      { label: 'Phosphorus (P₂O₅)', value: r(soil.phosphorus) },
-      { label: 'Potassium', value: r(soil.potassium) },
-      { label: 'Boron / zinc', value: `${r(soil.boron)} / ${r(soil.zinc)}` },
-      { label: 'Mapped in', value: [soil.palika, soil.district].filter(Boolean).join(', ') || '—' }
-    ];
     return {
-      status: 'available', basis: 'NARC soil map',
-      summary: `NARC maps ${soil.texture ? soil.texture.toLowerCase() + ' ' : ''}topsoil${soil.parent ? ` on ${soil.parent.toLowerCase()} parent material` : ''}, pH ${r(soil.ph)}. This is agricultural soil data, not a geotechnical assessment.`,
-      facts, observations: [], evidence,
-      resolution: 'Mapped estimates for cropland; ratings (Low/Medium/High) are NARC\'s own.'
+      status: 'available',
+      basis: narc && narc.covered ? 'NARC soil map and SoilGrids' : 'SoilGrids (modelled)',
+      summary: `${summary} Soil maps are not a geotechnical assessment.`,
+      facts, observations, evidence,
+      resolution: 'NARC: cropland estimates. SoilGrids: modelled 250 m grid with wide uncertainty at plot scale.'
     };
   }
 
@@ -351,7 +381,7 @@
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
     const steps = ['Checking site inputs', 'Loading elevation, landslide map, incident records and OpenStreetMap', 'Searching a wider area where nothing was found nearby', 'Calculating distances and terrain statistics', 'Assembling report'];
-    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD, NARC soil';
+    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD, NARC soil, SoilGrids';
     return {
       id: 'public', label, isLive: true, steps, method,
       async screen(request) {
@@ -367,7 +397,7 @@
         }
         progress({ step: 1, total: steps.length, label: steps[1] });
         let pass2 = false;
-        const [demRes, osmRes, lsRes, incRes, soilRes] = await Promise.allSettled([
+        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
@@ -378,7 +408,8 @@
           }),
           method.landslide ? TS.sources.landslide.screen(site[0], site[1], method.landslide) : Promise.reject(new Error('Not configured.')),
           method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.')),
-          method.soil ? TS.sources.soil.fetchSoil(site[0], site[1], method.soil) : Promise.reject(new Error('Not configured.'))
+          method.soil ? TS.sources.soil.fetchSoil(site[0], site[1], method.soil) : Promise.reject(new Error('Not configured.')),
+          method.soilgrids ? TS.sources.soilgrids.fetchSoilGrids(site[0], site[1], method.soilgrids) : Promise.reject(new Error('Not configured.'))
         ]);
         progress({ step: 3, total: steps.length, label: steps[3] });
 
@@ -411,7 +442,7 @@
         const inc = incRes.status === 'fulfilled' ? incRes.value : null;
         categories.landslide = lsRes.status === 'fulfilled' ? landslideResult(lsRes.value, method) : unavailable(lsRes.reason, 'The landslide susceptibility map');
         categories.hazards = inc ? incidentResult(inc, method) : unavailable(incRes.reason, 'BIPAD incident records');
-        categories.soil = soilRes.status === 'fulfilled' ? soilResult(soilRes.value) : unavailable(soilRes.reason, 'NARC soil data');
+        categories.soil = soilResult(soilRes, sgRes);
 
         progress({ step: 4, total: steps.length, label: steps[4] });
         return {

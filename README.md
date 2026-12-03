@@ -33,7 +33,7 @@ TerraScope now uses **public data, fetched directly by the browser**. There is n
 | Landslide susceptibility | 1) WRRDC map (Pradhan, Ghimire & Bishwas 2025) via a hosted copy; 2) METEOR 2020 maps | **Reader ready**; WRRDC needs the data exported (see the [`data-tools` branch](https://github.com/sandipism/terrascope/tree/data-tools)); METEOR blocked by its server (see below) |
 | Recorded hazard events | BIPAD portal incident API (landslide, flood, inundation, erosion, heavy rainfall, GLOF, avalanche, earthquake within 5 km) | **Live** |
 | Open space nearby | OpenStreetMap areas (parks, grounds, school grounds, grass, meadow) with size; assembly points | **Live** |
-| Soil context | NARC soil API (pH, organic matter, nutrients, texture, parent material; cropland only) | **Needs the relay** (NARC sends no CORS header) |
+| Soil context | ISRIC SoilGrids 2.0 (all Nepal, modelled 250 m: texture at 0–5 and 60–100 cm, pH, organic carbon, bulk density, gravel) + NARC soil API (cropland fertility, via the relay) | **Live** |
 
 If one source fails (offline, rate-limited), only its sections show "Could not load"; the rest of the report still works.
 

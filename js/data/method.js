@@ -184,6 +184,23 @@
     /* Soil: NARC soil API (cropland only). Its server sends no CORS header, so set `relay`
        to your relay URL prefix (the target URL is appended, URL-encoded), e.g.
        'https://terrascope-relay.<your-subdomain>.workers.dev/?url='. See the README. */
+    /* Soil for all of Nepal: ISRIC SoilGrids 2.0 (modelled, 250 m). Depths in SoilGrids' own labels. */
+    soilgrids: {
+      service: 'https://maps.isric.org/mapserv',
+      windowDeg: 0.015,     // window half-width around the site (about 1.5 km)
+      size: 13,             // pixels across the window (about 250 m each)
+      maxDistanceM: 1500,   // furthest modelled cell used when the site itself is masked (built-up)
+      layers: [
+        { prop: 'clay', depths: ['0-5cm', '60-100cm'] },
+        { prop: 'sand', depths: ['0-5cm', '60-100cm'] },
+        { prop: 'silt', depths: ['0-5cm', '60-100cm'] },
+        { prop: 'phh2o', depths: ['0-5cm'] },
+        { prop: 'soc', depths: ['0-5cm'] },
+        { prop: 'bdod', depths: ['15-30cm', '60-100cm'] },
+        { prop: 'cfvo', depths: ['15-30cm', '60-100cm'] }
+      ]
+    },
+
     soil: {
       api: 'https://soil.narc.gov.np/soil/api/soildata',
       relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url='
