@@ -1,0 +1,387 @@
+/* ============================================================================
+   TerraScope · PUBLIC DATA PROVIDER (live)
+   ----------------------------------------------------------------------------
+   Runs in the browser. Uses:
+     - Terrain Tiles (AWS Open Data) for elevation, slope and relative position
+     - OpenStreetMap via Overpass for roads, waterways and facilities
+   Thresholds, radii and wording come from js/data/method.js.
+   Categories without a source (landslide susceptibility, soil, event records)
+   are returned as "not-connected". Each source can fail independently; the
+   rest of the report is still produced.
+   ========================================================================== */
+(function (TS) {
+  'use strict';
+  const fmtD = m => TS.analysis.proximity.formatDistance(m);
+  const r0 = n => Math.round(n);
+
+  function osmEvidence(osm, extra) {
+    const date = osm && osm.osmTimestamp ? osm.osmTimestamp.slice(0, 10) : '';
+    return [{
+      label: 'OpenStreetMap',
+      detail: `© OpenStreetMap contributors (ODbL), via the Overpass API${date ? ` · map data as of ${date}` : ''}${extra ? ` · ${extra}` : ''}`,
+      url: 'https://www.openstreetmap.org/copyright',
+      connected: true
+    }];
+  }
+  function demEvidence(dem) {
+    const src = dem && dem.sources.length ? dem.sources.join(', ') : 'not reported';
+    return [{
+      label: 'Terrain Tiles (elevation)',
+      detail: `AWS Open Data, Terrarium tiles at zoom ${dem ? dem.zoom : '—'} · underlying sources: ${src}`,
+      url: 'https://registry.opendata.aws/terrain-tiles/',
+      connected: true
+    }];
+  }
+  const unavailable = (err, what) => ({
+    status: 'unavailable',
+    summary: `${what} could not be loaded: ${err && err.message ? err.message : 'unknown error'} Try generating the report again.`,
+    facts: [], observations: [], evidence: [], resolution: 'No result.'
+  });
+  const notConnected = (label, note) => ({
+    status: 'not-connected',
+    summary: `No data source is connected for this section yet (${label}). ${note || ''}`.trim(),
+    facts: [], observations: [],
+    evidence: [{ label, detail: 'Not connected', connected: false }],
+    resolution: 'Not applicable.'
+  });
+
+  function terrainResult(t, dem, method) {
+    const mt = method.terrain;
+    const area = t.areaSource === 'outline' ? 'inside your outline' : `within ${mt.pointRadiusM} m of the site point`;
+    const facts = [
+      { label: 'Elevation at site point', value: `${r0(t.siteElevation).toLocaleString('en-US')} m above sea level` },
+      { label: 'Typical slope', value: `${t.slope.median.toFixed(1)}°`, note: `Median ${area}.` },
+      { label: 'Steeper parts', value: `${t.slope.p90.toFixed(1)}°`, note: '90th percentile: one tenth of the area is steeper than this.' },
+      { label: 'Height difference across the area', value: `${t.relief.toFixed(0)} m` },
+      { label: 'Slope classes', value: t.bands.filter(b => b.share > 0.005).map(b => `${b.label} ${Math.round(b.share * 100)}%`).join(' · '), note: `Bands: ${mt.slopeBands.map((b, i) => `${b.label} ${i ? mt.slopeBands[i - 1].max : 0}–${b.max}°`).join(', ')}.` },
+      { label: 'Ground generally slopes towards', value: t.downslope.flat ? 'No clear direction (near flat)' : t.downslope.direction }
+    ];
+    const observations = [];
+    if (t.sourceCells < mt.smallPlotCells) observations.push(`The analysed area covers only about ${Math.max(1, Math.round(t.sourceCells))} cell${t.sourceCells < 1.5 ? '' : 's'} of the ~30 m source data. Treat these values as describing the wider hillside, not this plot.`);
+    const dominant = t.bands.reduce((a, b) => (b.share > a.share ? b : a));
+    return {
+      status: 'available',
+      basis: 'Terrain Tiles elevation',
+      summary: `Mostly ${dominant.label.toLowerCase()} ground ${area} (typical slope ${t.slope.median.toFixed(1)}°), at about ${r0(t.siteElevation).toLocaleString('en-US')} m elevation.`,
+      facts, observations,
+      evidence: demEvidence(dem),
+      resolution: `Tile pixels are about ${dem.pixelM.toFixed(0)} m, but the source data for Nepal is roughly 30 m or coarser. Slope is computed over ${mt.slopeKernelM * 2} m.`
+    };
+  }
+
+  function drainageResult(t, dem, method) {
+    const c = t.context;
+    const rel = c.relativeM;
+    const facts = [
+      { label: 'Position relative to surroundings', value: c.relativeClass.label, note: `Area mean is ${Math.abs(rel).toFixed(1)} m ${rel < 0 ? 'below' : 'above'} the mean ground level within ${c.radiusM} m.` },
+      { label: `Ground within ${c.radiusM} m that is higher`, value: `${Math.round(c.higherShare * 100)}%` },
+      { label: `Lowest point within ${c.radiusM} m`, value: `${(t.elevation.mean - c.lowest.e).toFixed(0)} m lower, ${fmtD(c.lowest.dist)} to the ${c.lowest.direction}` },
+      { label: `Highest point within ${c.radiusM} m`, value: `${(c.highest.e - t.elevation.mean).toFixed(0)} m higher, ${fmtD(c.highest.dist)} to the ${c.highest.direction}` },
+      { label: 'Surface water would tend to flow', value: t.downslope.flat ? 'No clear direction (near flat)' : `towards the ${t.downslope.direction}` }
+    ];
+    return {
+      status: 'available',
+      basis: 'Terrain Tiles elevation',
+      summary: `${c.relativeClass.label}. ${c.relativeClass.note || ''}`.trim(),
+      facts, observations: [],
+      evidence: demEvidence(dem),
+      resolution: 'Indicative only. Roads, walls, drains and culverts that redirect water are not in the elevation data.'
+    };
+  }
+
+  function waterResult(osm, measure, dem, method) {
+    const facts = [];
+    let nearestAll = null;
+    method.waterways.kinds.forEach(kind => {
+      const list = osm.waterways.filter(w => w.kind === kind.id);
+      const n = list.length ? measure.nearest(list) : null;
+      if (n && (!nearestAll || n.distance < nearestAll.distance)) nearestAll = { ...n, kind };
+      facts.push({
+        label: `Nearest ${kind.label.toLowerCase()}`,
+        value: n ? `${fmtD(n.distance)}${n.distance >= 1 ? ` to the ${n.direction}` : ''}${n.feature.name ? ` · ${n.feature.name}` : ''}` : `None mapped within ${fmtD(osm.searched.waterways)}`
+      });
+    });
+    const observations = [];
+    if (nearestAll && dem) {
+      const we = dem.elevationAt(...nearestAll.point);
+      const site = dem.siteElevation;
+      if (Number.isFinite(we) && Number.isFinite(site)) {
+        const dh = site - we;
+        facts.push({
+          label: 'Height relative to nearest mapped waterway',
+          value: Math.abs(dh) < 1 ? 'about the same level' : `about ${Math.abs(dh).toFixed(0)} m ${dh > 0 ? 'above' : 'below'} it`,
+          note: 'Site point elevation compared with the nearest point on that waterway, both from ~30 m data.' + (dh < 0 ? ' A site below a nearby channel can happen on slopes or where the line is mapped imprecisely; check on site.' : '')
+        });
+      }
+    }
+    if (nearestAll && nearestAll.distance < 1) observations.push('A mapped waterway touches or crosses the site.');
+    facts.push({ label: 'Mapped flood hazard zones', value: 'Not connected', note: 'No flood hazard map is connected yet.' });
+    return {
+      status: nearestAll ? 'available' : 'none-found',
+      basis: 'OpenStreetMap waterways',
+      summary: nearestAll
+        ? `The nearest mapped waterway is a ${nearestAll.kind.label.toLowerCase()}${nearestAll.feature.name ? ` (${nearestAll.feature.name})` : ''}, ${fmtD(nearestAll.distance)}${nearestAll.distance >= 1 ? ` to the ${nearestAll.direction}` : ''} (straight line${measure.fromOutline ? ' from the outline' : ''}).`
+        : `No river, stream, canal or drain is mapped within ${fmtD(osm.searched.waterways)}. Small streams and drains are often unmapped.`,
+      facts, observations,
+      evidence: osmEvidence(osm, 'waterway=river, stream, canal, drain, ditch'),
+      resolution: 'Waterway lines are approximate centrelines; river banks and seasonal channel width are not represented.'
+    };
+  }
+
+  function roadResult(osm, measure, method) {
+    const roads = osm.roads;
+    const any = roads.length ? measure.nearest(roads) : null;
+    const majorSet = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+    const major = roads.filter(r => majorSet.has(r.highway));
+    const nMajor = major.length ? measure.nearest(major) : null;
+    const label = r => method.roads.classLabels[r.highway] || r.highway;
+    const facts = [];
+    if (any) {
+      const t = any.feature.tags;
+      facts.push({ label: 'Nearest mapped road', value: `${fmtD(any.distance)}${any.distance >= 1 ? ` to the ${any.direction}` : ''} · ${label(any.feature)}${any.feature.name ? ` (${any.feature.name})` : ''}` });
+      facts.push({ label: 'Surface (as mapped)', value: t.surface ? t.surface.replace(/_/g, ' ') : 'Not recorded' });
+      if (t.width || t.lanes) facts.push({ label: 'Width / lanes (as mapped)', value: [t.width && `${t.width} m`, t.lanes && `${t.lanes} lanes`].filter(Boolean).join(' · ') });
+    } else {
+      facts.push({ label: 'Nearest mapped road', value: `None within ${fmtD(osm.searched.roads)}` });
+    }
+    facts.push({ label: 'Nearest tertiary or larger road', value: nMajor ? `${fmtD(nMajor.distance)} · ${label(nMajor.feature)}${nMajor.feature.name ? ` (${nMajor.feature.name})` : ''}` : `None within ${fmtD(osm.searched.roads)}` });
+    return {
+      status: any ? 'available' : 'none-found',
+      basis: 'OpenStreetMap roads',
+      summary: any
+        ? `The nearest mapped road is a ${label(any.feature).toLowerCase()}, ${fmtD(any.distance)} away (straight line). This does not confirm legal access.`
+        : `No motorable road is mapped within ${fmtD(osm.searched.roads)}.`,
+      facts, observations: [],
+      evidence: osmEvidence(osm, 'highway=motorable classes in method.js'),
+      resolution: 'Road position is approximate. Width, surface and condition are often unrecorded.'
+    };
+  }
+
+  function facilityResult(group, osm, measure, title) {
+    const items = osm.items.filter(i => i.group === group);
+    const facts = [];
+    const foundLabels = [], missingLabels = [];
+    items.forEach(item => {
+      const list = osm.facilities[item.id] || [];
+      const n = list.length ? measure.nearest(list, { fromOutline: false }) : null;
+      (n ? foundLabels : missingLabels).push(item.label.split(' (')[0].toLowerCase());
+      facts.push({
+        label: item.label,
+        value: n ? `${fmtD(n.distance)} to the ${n.direction}${n.feature.name ? ` · ${n.feature.name}` : ' · unnamed'}` : `None mapped within ${fmtD(osm.searched[item.id])}`,
+        note: n && list.length > 1 ? `${list.length} mapped within ${fmtD(osm.searched[item.id])}.` : ''
+      });
+    });
+    return {
+      status: foundLabels.length ? 'available' : 'none-found',
+      basis: 'OpenStreetMap',
+      summary: foundLabels.length
+        ? `Mapped within the search area: ${foundLabels.join(', ')}.${missingLabels.length ? ` Not found on the map: ${missingLabels.join(', ')}.` : ''} Distances are straight-line from the site point.`
+        : `None of the ${title.toLowerCase()} searched for are mapped nearby. They may exist but be unmapped.`,
+      facts, observations: [],
+      evidence: osmEvidence(osm),
+      resolution: 'Point locations; facility status, capacity and opening hours are not verified.'
+    };
+  }
+
+  function landslideResult(ls, method) {
+    const cfg = method.landslide;
+    const R = cfg.surroundingsRadiusM;
+    const facts = [], observations = [], evidence = [];
+    let lead = null;
+    ls.forEach(entry => {
+      const m = entry.map;
+      const cls = i => (i >= 0 ? m.classes[i].label : 'No data');
+      evidence.push({
+        label: m.label,
+        detail: `${m.citation} · resolution: ${m.resolution} · licence: ${m.licence}`,
+        url: m.url,
+        connected: entry.status === 'ok'
+      });
+      if (entry.status === 'not-connected') {
+        facts.push({ label: m.label, value: 'Not connected yet', note: `View the map at ${m.url}. A hosted copy of the data is needed to read it here.` });
+        return;
+      }
+      if (entry.status === 'error') {
+        facts.push({ label: m.label, value: 'Could not be read', note: `The map service ${entry.error}.` });
+        return;
+      }
+      const r = entry.result;
+      if (!lead && r.classIndex >= 0) lead = { m, r };
+      facts.push({
+        label: `${m.label} at the site`,
+        value: `${cls(r.classIndex)}${r.value != null ? ` (model value ${r.value.toFixed(3)})` : ''}`,
+        note: 'Class as shown on the published map.'
+      });
+      const shares = r.shares.map((sh, i) => ({ sh, i })).filter(x => x.sh >= 0.01).reverse();
+      facts.push({ label: `${m.shortLabel} within ${R} m`, value: shares.length ? shares.map(x => `${m.classes[x.i].label} ${Math.round(x.sh * 100)}%`).join(' · ') : 'No data' });
+      if (r.highestIndex > r.classIndex && r.classIndex >= 0) {
+        observations.push(`On the ${m.shortLabel} map, ground within ${R} m includes a higher class (${cls(r.highestIndex)}) than the site itself. Check the slopes above and below the plot.`);
+      }
+    });
+    const anyOk = ls.some(e => e.status === 'ok');
+    const anyError = ls.some(e => e.status === 'error');
+    return {
+      status: lead ? 'available' : anyOk ? 'none-found' : anyError ? 'unavailable' : 'not-connected',
+      basis: lead ? lead.m.shortLabel : 'Landslide susceptibility maps',
+      summary: lead
+        ? `${lead.m.label}: the site is mapped as ${lead.m.classes[lead.r.classIndex].label}.`
+        : anyOk ? 'The connected susceptibility maps have no data at this location.'
+          : 'No landslide susceptibility map could be read for this report. The maps can be viewed on their own websites (links below).',
+      facts, observations, evidence,
+      resolution: 'Regional models. Classes are relative and do not account for local cuts, retaining walls or drainage.'
+    };
+  }
+
+  function incidentResult(inc, method) {
+    const cfg = method.incidents;
+    const list = inc.incidents;
+    const R = fmtD(cfg.radiusM);
+    const byHazard = {};
+    list.forEach(i => { (byHazard[i.hazard] = byHazard[i.hazard] || []).push(i); });
+    const facts = Object.entries(byHazard).sort((a, b) => b[1].length - a[1].length).map(([h, items]) => ({
+      label: h,
+      value: `${items.length} record${items.length === 1 ? '' : 's'} · latest ${items[0].date || 'undated'}`,
+      note: `Nearest ${fmtD(Math.min(...items.map(i => i.distance)))} away.`
+    }));
+    const deaths = list.reduce((s, i) => s + i.deaths, 0), missing = list.reduce((s, i) => s + i.missing, 0);
+    if (list.length) facts.push({ label: 'People killed / missing (recorded)', value: `${deaths} / ${missing}` });
+    list.slice(0, cfg.listCount).forEach(i => facts.push({
+      label: `${i.date || 'Undated'} · ${i.hazard}`,
+      value: `${fmtD(i.distance)} to the ${i.direction}${i.approximate ? ' (approximate location)' : ''}`,
+      note: i.title
+    }));
+    const approx = list.filter(i => i.approximate).length;
+    const observations = [];
+    if (approx) observations.push(`${approx} of ${list.length} records share their exact coordinates with many other records, so they are probably placed at a ward or municipality centre, not where the event happened.`);
+    if (inc.truncated) observations.push('Some districts have more records than TerraScope fetches. The newest records are included; some older ones may be missing.');
+    return {
+      status: list.length ? 'available' : 'none-found',
+      basis: 'BIPAD incident records',
+      summary: list.length
+        ? `${list.length} incident${list.length === 1 ? '' : 's'} of the selected hazard types ${list.length === 1 ? 'is' : 'are'} recorded within ${R} of the site.`
+        : `No incidents of the selected hazard types are recorded within ${R}. This does not mean none occurred.`,
+      facts, observations,
+      evidence: [{
+        label: 'BIPAD portal incident records',
+        detail: `Government of Nepal disaster information system · districts searched: ${inc.districts.join(', ') || 'none'} · retrieved ${inc.retrievedAt.slice(0, 10)}`,
+        url: 'https://bipadportal.gov.np/',
+        connected: true
+      }],
+      resolution: 'Point locations of varying precision; many are ward or municipality centres.'
+    };
+  }
+
+  function openSpaceResult(osm, measure, method) {
+    const cfg = method.openSpace;
+    const items = osm.openSpaces.map(o => ({ ...o, m: measure.toArea(o.ring) })).sort((a, b) => a.m.distance - b.m.distance);
+    const label = o => cfg.typeLabels[o.type] || 'Open area';
+    const facts = items.slice(0, cfg.listCount).map(o => ({
+      label: `${label(o)}${o.name ? ` · ${o.name}` : ''}`,
+      value: `${TS.units.format(o.area, 0)} m² · ${o.m.distance < 1 ? 'adjoins the site' : `${fmtD(o.m.distance)} to the ${o.m.direction}`}`
+    }));
+    const large = items.filter(o => o.area >= cfg.largeAreaM2);
+    const R = fmtD(osm.searched.openSpaces);
+    if (items.length) facts.push({ label: `Open areas within ${R}`, value: `${items.length} mapped, ${large.length} of at least ${TS.units.format(cfg.largeAreaM2, 0)} m²`, note: `Total mapped area ${TS.units.format(items.reduce((s, o) => s + o.area, 0), 0)} m².` });
+    return {
+      status: items.length ? 'available' : 'none-found',
+      basis: 'OpenStreetMap areas',
+      summary: items.length
+        ? `The nearest mapped open area is a ${label(items[0]).toLowerCase()} of about ${TS.units.format(items[0].area, 0)} m², ${items[0].m.distance < 1 ? 'adjoining the site' : `${fmtD(items[0].m.distance)} away`}.${large.length ? ` The nearest of at least ${TS.units.format(cfg.largeAreaM2, 0)} m² is ${fmtD(large[0].m.distance)} away.` : ''}`
+        : `No open areas of at least ${cfg.minAreaM2} m² are mapped within ${R}. Open land may exist but be unmapped.`,
+      facts, observations: [],
+      evidence: osmEvidence(osm, 'parks, playgrounds, sports grounds, school grounds, grass and meadow areas'),
+      resolution: 'Areas as drawn by mappers; boundaries and access are not verified.'
+    };
+  }
+
+  function mapContext(osm, measure, inc, method) {
+    if (!osm && !inc) return null;
+    const points = [];
+    if (inc) inc.incidents.forEach(i => points.push({ coord: i.coord, kind: 'incident', label: '', title: `${i.hazard}, ${i.date || 'undated'}`, detail: `${i.title}${i.approximate ? ' (approximate location)' : ''}` }));
+    if (!osm) return { lines: [], areas: [], points };
+    osm.items.forEach(item => {
+      const list = osm.facilities[item.id] || [];
+      const n = list.length ? measure.nearest(list, { fromOutline: false }) : null;
+      list.slice(0, 60).forEach(f => points.push({ coord: f.coord, kind: item.group, label: n && n.feature === f ? item.label : '', name: f.name, type: item.label }));
+    });
+    return {
+      areas: osm.openSpaces.map(o => ({ ring: o.ring, label: `${method.openSpace.typeLabels[o.type] || 'Open area'}${o.name ? ` · ${o.name}` : ''} · ${TS.units.format(o.area, 0)} m²` })),
+      lines: osm.roads.map(r => ({ coords: r.coords, kind: 'road', name: r.name, major: /^(motorway|trunk|primary|secondary|tertiary)/.test(r.highway) }))
+        .concat(osm.waterways.map(w => ({ coords: w.coords, kind: 'water', name: w.name }))),
+      points
+    };
+  }
+
+  TS.providers = TS.providers || {};
+  TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
+    const method = opts.method || TS.method;
+    const steps = ['Checking site inputs', 'Loading elevation, landslide map, incident records and OpenStreetMap', 'Searching a wider area where nothing was found nearby', 'Calculating distances and terrain statistics', 'Assembling report'];
+    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD';
+    return {
+      id: 'public', label, isLive: true, steps, method,
+      async screen(request) {
+        const progress = request.onProgress || (() => {});
+        const site = [request.site.lat, request.site.lon];
+        const outline = request.boundary ? request.boundary.vertices : null;
+        progress({ step: 0, total: steps.length, label: steps[0] });
+
+        let radius = method.terrain.contextRadiusM + method.terrain.slopeKernelM * 2;
+        if (outline) {
+          const far = Math.max(...outline.map(v => { const p = TS.geo.toLocal(site, v); return Math.hypot(p.x, p.y); }));
+          radius = Math.max(radius, far + method.terrain.slopeKernelM * 2);
+        }
+        progress({ step: 1, total: steps.length, label: steps[1] });
+        const [demRes, osmRes, lsRes, incRes] = await Promise.allSettled([
+          radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
+            : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
+          TS.sources.overpass.fetchContext(site[0], site[1], method, {
+            endpoint: opts.overpassEndpoint,
+            onPass: pass => { if (pass === 2) progress({ step: 2, total: steps.length, label: steps[2] }); }
+          }),
+          method.landslide ? TS.sources.landslide.screen(site[0], site[1], method.landslide) : Promise.reject(new Error('Not configured.')),
+          method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.'))
+        ]);
+        progress({ step: 3, total: steps.length, label: steps[3] });
+
+        const dem = demRes.status === 'fulfilled' ? demRes.value : null;
+        const osm = osmRes.status === 'fulfilled' ? osmRes.value : null;
+        const categories = {};
+        let terrain = null, terrainErr = demRes.reason;
+        if (dem) {
+          try {
+            terrain = TS.analysis.terrain.analyse(dem.elevationAt, site, outline, method.terrain);
+            dem.siteElevation = terrain.siteElevation;
+          } catch (e) { terrainErr = e; }
+        }
+        categories.terrain = terrain ? terrainResult(terrain, dem, method) : unavailable(terrainErr, 'Elevation data');
+        categories.drainage = terrain ? drainageResult(terrain, dem, method) : unavailable(terrainErr, 'Elevation data');
+
+        const measure = TS.analysis.proximity.createMeasurer(site, outline);
+        measure.fromOutline = !!outline;
+        if (osm) {
+          categories.waterways = waterResult(osm, measure, terrain ? dem : null, method);
+          categories.roads = roadResult(osm, measure, method);
+          categories.health = facilityResult('health', osm, measure, 'Health facilities');
+          categories.education = facilityResult('education', osm, measure, 'Schools and colleges');
+          categories.emergency = facilityResult('emergency', osm, measure, 'Emergency services');
+          categories.openspace = openSpaceResult(osm, measure, method);
+          categories.everyday = facilityResult('everyday', osm, measure, 'Everyday services');
+        } else {
+          ['waterways', 'roads', 'health', 'education', 'emergency', 'openspace', 'everyday'].forEach(id => { categories[id] = unavailable(osmRes.reason, 'OpenStreetMap data'); });
+        }
+        const inc = incRes.status === 'fulfilled' ? incRes.value : null;
+        categories.landslide = lsRes.status === 'fulfilled' ? landslideResult(lsRes.value, method) : unavailable(lsRes.reason, 'The landslide susceptibility map');
+        categories.hazards = inc ? incidentResult(inc, method) : unavailable(incRes.reason, 'BIPAD incident records');
+        const p = method.pending;
+        categories.soil = notConnected(p.soil.label, p.soil.note);
+
+        progress({ step: 4, total: steps.length, label: steps[4] });
+        return {
+          provider: { id: 'public', label, isLive: true, methodVersion: method.version, methodReviewedBy: method.reviewedBy },
+          categories,
+          context: mapContext(osm, measure, inc, method)
+        };
+      }
+    };
+  };
+})(window.TerraScope = window.TerraScope || {});

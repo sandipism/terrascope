@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+__pycache__/
+*.pyc
+# Large source rasters are converted to tiles with tools/make_class_tiles.py; don't commit them.
+*.tif
+*.tiff

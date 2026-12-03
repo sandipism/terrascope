@@ -1,0 +1,188 @@
+/* ============================================================================
+   TerraScope · SCREENING METHOD (owned by the DRR / method specialist)
+   ----------------------------------------------------------------------------
+   Every threshold, search radius, feature definition and interpretation label
+   used by the live analysis lives here, so the method can be reviewed and
+   changed without touching the analysis code. Bump `version` when you change
+   it: the version is printed on every report.
+
+   Values below are STARTING DEFAULTS chosen for a working prototype. They have
+   not been reviewed. Replace them with your own before relying on results.
+   ========================================================================== */
+(function (TS) {
+  'use strict';
+
+  TS.method = {
+    version: '0.1-draft',
+    reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
+
+    terrain: {
+      // Terrain Tiles (Terrarium encoding), zoom 14 ≈ 8.5 m pixels at Nepal's latitude.
+      // The underlying source data is coarser (see report evidence), so slope uses a wider kernel.
+      tileZoom: 14,
+      slopeKernelM: 30,      // half-distance (m) between samples used to compute slope
+      sampleSpacingM: 10,    // spacing (m) of sample points inside the site area
+      pointRadiusM: 50,      // area analysed when no outline is supplied (circle around the point)
+      contextRadiusM: 300,   // surroundings used for relative position (drainage)
+      slopeBands: [          // degrees; upper bounds, in order
+        { max: 5, label: 'Gentle' },
+        { max: 15, label: 'Moderate' },
+        { max: 30, label: 'Steep' },
+        { max: 90, label: 'Very steep' }
+      ],
+      // Relative position: site elevation minus mean elevation within contextRadiusM (metres)
+      relativePosition: [
+        { max: -8, label: 'Lower than its surroundings', note: 'Surface water from higher ground nearby may flow towards or past the site.' },
+        { max: 8, label: 'Similar to its surroundings', note: '' },
+        { max: Infinity, label: 'Higher than its surroundings', note: 'Surface water is more likely to flow away from the site than towards it.' }
+      ],
+      smallPlotCells: 4 // warn when the analysed area covers fewer than this many ~30 m source cells
+    },
+
+    waterways: {
+      radii: [1000, 5000], // first search, then wider search if nothing is found
+      kinds: [
+        { id: 'river', label: 'River', osm: ['river'] },
+        { id: 'stream', label: 'Stream', osm: ['stream'] },
+        { id: 'canal', label: 'Canal or drain', osm: ['canal', 'drain', 'ditch'] }
+      ]
+    },
+
+    roads: {
+      radii: [500, 3000],
+      // OSM highway values treated as roads a vehicle can normally use
+      motorable: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
+        'service', 'living_street', 'road', 'track',
+        'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'],
+      classLabels: {
+        motorway: 'Highway', trunk: 'National highway / trunk road', primary: 'Primary road', secondary: 'Secondary road',
+        tertiary: 'Tertiary road', unclassified: 'Minor road', residential: 'Residential street', service: 'Service road',
+        living_street: 'Residential street', road: 'Road (unclassified)', track: 'Track',
+        motorway_link: 'Highway link', trunk_link: 'Trunk link', primary_link: 'Primary link', secondary_link: 'Secondary link', tertiary_link: 'Tertiary link'
+      }
+    },
+
+    /* Facilities: each item is searched within radii[0], then radii[1] if none is found.
+       `osm` is a list of Overpass tag filters; an element matching any of them counts. */
+    facilities: {
+      health: [
+        { id: 'hospital', label: 'Hospital', radii: [5000, 30000], osm: ['["amenity"="hospital"]', '["healthcare"="hospital"]'] },
+        { id: 'health_facility', label: 'Health post, clinic or health centre', radii: [3000, 10000], osm: ['["amenity"~"^(clinic|doctors|health_post)$"]', '["healthcare"~"^(centre|clinic|health_post|doctor)$"]'] },
+        { id: 'pharmacy', label: 'Pharmacy', radii: [2000, 8000], osm: ['["amenity"="pharmacy"]'] }
+      ],
+      education: [
+        { id: 'school', label: 'School', radii: [2000, 8000], osm: ['["amenity"="school"]'] },
+        { id: 'college', label: 'College or university', radii: [5000, 20000], osm: ['["amenity"~"^(college|university)$"]'] }
+      ],
+      emergency: [
+        { id: 'police', label: 'Police station', radii: [3000, 15000], osm: ['["amenity"="police"]'] },
+        { id: 'fire', label: 'Fire station', radii: [5000, 30000], osm: ['["amenity"="fire_station"]'] },
+        { id: 'assembly', label: 'Designated emergency assembly point', radii: [2000, 8000], osm: ['["emergency"="assembly_point"]'] }
+      ],
+      everyday: [
+        { id: 'market', label: 'Market or supermarket', radii: [2000, 8000], osm: ['["amenity"="marketplace"]', '["shop"~"^(supermarket|department_store)$"]'] },
+        { id: 'bank', label: 'Bank or ATM', radii: [2000, 8000], osm: ['["amenity"~"^(bank|atm)$"]'] },
+        { id: 'bus', label: 'Bus stop or bus park', radii: [1000, 5000], osm: ['["highway"="bus_stop"]', '["amenity"="bus_station"]', '["public_transport"="station"]'] }
+      ]
+    },
+
+    /* Open areas near the site, e.g. for emergency assembly or temporary shelter.
+       Only mapped areas (closed ways) are used, so their size can be calculated. */
+    openSpace: {
+      radii: [1000, 3000],
+      osm: [
+        '["leisure"~"^(park|playground|pitch|sports_centre|common|recreation_ground)$"]',
+        '["landuse"~"^(recreation_ground|grass|meadow|village_green)$"]',
+        '["amenity"="school"]'
+      ],
+      typeLabels: {
+        park: 'Park', playground: 'Playground', pitch: 'Sports ground', sports_centre: 'Sports centre', common: 'Common land',
+        recreation_ground: 'Recreation ground', grass: 'Grass area', meadow: 'Meadow', village_green: 'Village green', school: 'School grounds'
+      },
+      minAreaM2: 300,    // ignore smaller patches (verges, traffic islands)
+      listCount: 5,      // how many to list in the report
+      largeAreaM2: 2000  // areas at least this size are counted separately in the summary
+    },
+
+    /* Landslide susceptibility maps, read in order; the first readable map leads the summary.
+       Each map is a set of coloured XYZ tiles. Classes are read from the map's own legend colours,
+       so no class thresholds are invented here. A map with tiles: null is listed as not connected. */
+    landslide: {
+      surroundingsRadiusM: 500,
+      maps: [
+        {
+          id: 'wrradc',
+          label: 'Rainfall-induced landslide susceptibility (WRRDC)',
+          shortLabel: 'WRRDC 2025',
+          // Set to your hosted copy once exported, e.g. './data/landslide-wrradc/{z}/{x}/{y}.png'
+          // (see tools/README.md). Until then this map is shown as "not connected".
+          tiles: null,
+          maxZoom: 12,
+          classes: [
+            { label: 'Class 1 (lowest)', rgb: [0, 128, 0] },
+            { label: 'Class 2', rgb: [0, 255, 0] },
+            { label: 'Class 3', rgb: [255, 255, 0] },
+            { label: 'Class 4', rgb: [255, 165, 0] },
+            { label: 'Class 5 (highest)', rgb: [255, 0, 0] }
+          ],
+          citation: 'Pradhan, A. M. S., Ghimire, P., & Bishwas, N. (2025). From data to prediction: Landslide susceptibility map of Nepal. Water Resources Research and Development Centre.',
+          url: 'https://wrradc.users.earthengine.app/view/landsusnepal',
+          licence: 'Not stated by the publisher; confirm with WRRDC before publishing',
+          resolution: 'Not stated by the publisher',
+          attribution: 'Landslide susceptibility: Pradhan, Ghimire & Bishwas (2025), WRRDC'
+        },
+        {
+          id: 'meteor-rain',
+          label: 'Rainfall-triggered landslide susceptibility (METEOR)',
+          shortLabel: 'METEOR rainfall',
+          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/rainfall-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
+          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'rainfall-triggered-landslide-susceptibility' },
+          maxZoom: 14,
+          classes: [
+            { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
+            { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
+          ],
+          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
+          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          licence: 'ODbL',
+          resolution: 'about 90–100 m grid (measured from the service)',
+          attribution: 'Landslide susceptibility: <a href="https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/">METEOR</a> (ODbL)'
+        },
+        {
+          id: 'meteor-eq',
+          label: 'Earthquake-triggered landslide susceptibility (METEOR)',
+          shortLabel: 'METEOR earthquake',
+          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/earthquake-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
+          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'earthquake-triggered-landslide-susceptibility' },
+          maxZoom: 14,
+          classes: [
+            { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
+            { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
+          ],
+          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
+          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          licence: 'ODbL',
+          resolution: 'about 90–100 m grid (measured from the service)',
+          attribution: 'Landslide susceptibility: METEOR (ODbL)'
+        }
+      ]
+    },
+
+    /* Recorded incidents: BIPAD portal (Government of Nepal disaster information system). */
+    incidents: {
+      api: 'https://bipadportal.gov.np/api/v1',
+      radiusM: 5000,
+      // BIPAD hazard ids: 17 Landslide, 11 Flood, 28 Inundation, 29 Soil erosion, 14 Heavy rainfall,
+      // 26 Glacial lake outburst, 3 Avalanche, 8 Earthquake. Add 10 (Fire) if relevant to your method.
+      hazards: [17, 11, 28, 29, 14, 26, 3, 8],
+      maxPagesPerDistrict: 20,  // newest first; older records beyond this are skipped
+      listCount: 8,              // most recent incidents listed in the report
+      sharedPointThreshold: 3    // incidents sharing exact coordinates with this many others are flagged as approximate
+    },
+
+    /* Sources not connected yet. Fill in when available and add a source module. */
+    pending: {
+      soil: { label: 'Soil map', note: 'Not connected.' }
+    }
+  };
+})(window.TerraScope = window.TerraScope || {});

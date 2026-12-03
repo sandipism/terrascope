@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f6f7f3" />
+  <meta name="description" content="A clear, evidence-led first look at land risk and site context in Nepal." />
+  <title>TerraScope — Land intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#top" aria-label="TerraScope home">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 23.5 12.7 8l5.1 9.1 3.2-5.6L28 23.5H4Z"/><path d="m9.2 23.5 6.5-11.6 6.5 11.6"/></svg></span>
+        <span><strong>terra<span>scope</span></strong><small>LAND INTELLIGENCE</small></span>
+      </a>
+      <div class="workspace-label">WORKSPACE</div>
+      <button class="nav-item active" id="navNew"><span class="nav-icon">⌕</span><span>New site screening</span><span class="nav-arrow">↗</span></button>
+      <button class="nav-item" id="navReports"><span class="nav-icon">▤</span><span>Saved reports</span><span class="nav-count">03</span></button>
+      <div class="side-divider"></div>
+      <div class="workspace-label">YOUR RECENT SITES</div>
+      <button class="recent-site"><span class="site-dot dot-amber"></span><span><strong>Budhanilkantha plot</strong><small>Kathmandu · 2 days ago</small></span><span class="more">···</span></button>
+      <button class="recent-site"><span class="site-dot dot-green"></span><span><strong>Green Valley parcel</strong><small>Lalitpur · 6 days ago</small></span><span class="more">···</span></button>
+      <button class="recent-site"><span class="site-dot dot-blue"></span><span><strong>Riverside phase 2</strong><small>Pokhara · 12 days ago</small></span><span class="more">···</span></button>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-note"><span class="note-icon">✳</span><div><strong>Early access</strong><p>TerraScope is being built with Nepal’s land professionals.</p><a href="mailto:hello@terrascope.local">Share feedback <span>↗</span></a></div></div>
+      <div class="profile"><div class="avatar">SA</div><div><strong>Site analyst</strong><small>Personal workspace</small></div><button aria-label="Profile options">⌄</button></div>
+    </aside>
+
+    <main class="main-area" id="top">
+      <header class="topbar"><button class="mobile-menu" id="menuToggle" aria-label="Open menu">☰</button><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>New screening</strong></div><div class="top-actions"><span class="demo-tag"><i></i> DEMO DATA</span><button class="help-button" aria-label="Help">?</button></div></header>
+      <div class="page-content">
+        <section class="intro-row">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> SITE DUE DILIGENCE</div><h1>Understand the land<br class="mobile-break"/> before you commit.</h1><p class="intro-copy">A clear first look at site context, mapped hazards, and the questions worth asking next.</p></div>
+          <button class="report-button" id="downloadReport"><span>↓</span> Export report</button>
+        </section>
+
+        <section class="screening-card" aria-labelledby="screeningTitle">
+          <div class="card-heading"><div class="step-badge">01</div><div><h2 id="screeningTitle">Start with a location</h2><p>Pin the site or enter coordinates. Add a parcel boundary for a more useful screening.</p></div><span class="optional-pill">ABOUT 2 MIN</span></div>
+          <form id="screeningForm">
+            <div class="input-grid">
+              <label class="field field-wide"><span class="field-label">SITE NAME <span class="muted-label">OPTIONAL</span></span><span class="input-wrap"><span class="input-prefix">⌖</span><input id="siteName" type="text" placeholder="e.g. Riverside development plot" value="Bhaisepati hillside plot" /></span></label>
+              <label class="field"><span class="field-label">LATITUDE</span><span class="input-wrap"><input id="latitude" type="number" step="any" value="27.6588" required /><span class="coord-unit">° N</span></span></label>
+              <label class="field"><span class="field-label">LONGITUDE</span><span class="input-wrap"><input id="longitude" type="number" step="any" value="85.3076" required /><span class="coord-unit">° E</span></span></label>
+              <label class="field"><span class="field-label">INTENDED USE</span><span class="select-wrap"><select id="useType"><option>Residential development</option><option>Commercial development</option><option>Agriculture</option><option>Industrial use</option><option>General land assessment</option></select><span>⌄</span></span></label>
+              <label class="field"><span class="field-label">APPROX. PLOT AREA <span class="muted-label">OPTIONAL</span></span><span class="input-wrap"><input id="plotArea" type="number" min="0" placeholder="e.g. 8" /><span class="coord-unit">ropani</span></span></label>
+            </div>
+            <div class="form-bottom"><div class="boundary-copy"><span class="boundary-icon">⬡</span><span><strong>Have the plot boundary?</strong><small>Draw it on the map for parcel-level context.</small></span></div><button class="boundary-button" type="button" id="drawBoundary">＋ <span id="boundaryLabel">Add boundary</span></button><button class="generate-button" type="submit"><span>Generate screening</span><span class="button-arrow">↗</span></button></div>
+          </form>
+        </section>
+
+        <section class="results-grid" id="resultsSection">
+          <div class="map-card">
+            <div class="map-topline"><div><span class="card-kicker">SITE OVERVIEW</span><h3 id="mapSiteName">Bhaisepati hillside plot</h3></div><button class="map-more" aria-label="Map options">···</button></div>
+            <div class="map-canvas" id="mapCanvas" role="img" aria-label="Illustrative site map of the Bhaisepati area">
+              <div class="map-grid"></div><svg class="map-drawing" viewBox="0 0 680 390" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <path class="contour c1" d="M-20 57C85 89 102 24 202 52s120 78 214 36 165-11 293 19"/><path class="contour c2" d="M-18 75c103 34 134-38 227-7s111 72 200 34 171-13 301 17"/><path class="contour c3" d="M-25 100c107 31 141-38 233-5s113 68 194 33 183-10 301 18"/><path class="contour c4" d="M-21 126c106 26 139-35 220-8s124 75 204 39 180-9 307 17"/><path class="contour c5" d="M-20 154c98 21 139-31 217-7s120 80 206 45 172-8 301 17"/>
+                <path class="road road-main" d="M-20 297C93 250 121 318 217 271s105-126 202-89 128 97 281 37"/><path class="road road-edge" d="M-20 297C93 250 121 318 217 271s105-126 202-89 128 97 281 37"/><path class="road road-inner" d="M-20 297C93 250 121 318 217 271s105-126 202-89 128 97 281 37"/>
+                <path class="road road-secondary" d="M402-15c-23 69-18 119 16 167s18 102-8 142-18 78 17 112"/><path class="road-secondary-edge" d="M402-15c-23 69-18 119 16 167s18 102-8 142-18 78 17 112"/>
+                <path class="stream" d="M-8 195c79-34 120-8 165 7s80 1 123-28 81-31 119-3 57 48 102 49 94-19 183-5"/><text x="76" y="182" class="map-label water-label">Nakkhu Khola</text>
+                <path class="green-area" d="M41 35 110 20l48 26-16 55-71 15-43-38z"/><path class="green-area" d="m477 267 91-33 57 41-22 70-97 16-49-43z"/><path class="green-area" d="m282 322 43-16 28 21-15 37-45 10-22-24z"/>
+                <g class="building-cluster"><rect x="189" y="112" width="29" height="18" rx="2"/><rect x="224" y="104" width="31" height="23" rx="2"/><rect x="262" y="115" width="24" height="17" rx="2"/><rect x="177" y="138" width="35" height="20" rx="2"/><rect x="219" y="137" width="27" height="19" rx="2"/><rect x="252" y="143" width="36" height="18" rx="2"/><rect x="298" y="155" width="30" height="20" rx="2"/><rect x="331" y="150" width="22" height="18" rx="2"/><rect x="140" y="176" width="29" height="20" rx="2"/><rect x="175" y="171" width="33" height="21" rx="2"/><rect x="210" y="169" width="27" height="17" rx="2"/></g>
+                <path id="parcelPath" class="parcel-shape hidden-parcel" d="M346 145 405 132 425 166 408 202 359 195 338 168Z"/><circle cx="383" cy="167" r="18" class="pin-halo"/><circle cx="383" cy="167" r="8" class="pin-dot"/><circle cx="383" cy="167" r="3" class="pin-core"/><text x="402" y="157" class="map-label pin-label">SUBJECT SITE</text>
+                <text x="77" y="266" class="map-label place-label">Bhaisepati</text><text x="468" y="130" class="map-label place-label">Sainbu</text><text x="471" y="216" class="map-label place-label">Nakkhu</text>
+              </svg>
+              <div class="map-zoom"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button></div>
+              <div class="map-legend"><span><i class="legend-site"></i> Subject site</span><span><i class="legend-contour"></i> Terrain contour</span><span><i class="legend-water"></i> Waterway</span></div>
+              <div class="map-attribution">ILLUSTRATIVE MAP · NOT FOR SURVEY USE</div>
+            </div>
+            <div class="map-footer"><span><i class="location-dot"></i><span id="mapCoordinates">27.6588° N, 85.3076° E</span></span><button type="button" id="copyCoordinates">Copy coordinates</button></div>
+          </div>
+
+          <div class="summary-card">
+            <div class="summary-heading"><div><span class="card-kicker">INITIAL SCREENING</span><h3>Site considerations</h3></div><span class="status-pill"><i></i> REVIEW SUGGESTED</span></div>
+            <div class="summary-score"><div class="score-ring" id="summaryScore"><div><strong>—</strong><small>SCREENING<br/>SCORE</small></div></div><div class="score-copy"><strong>Evidence being assembled</strong><p>Generate a screening to review mapped indicators and next steps for this location.</p></div></div>
+            <div class="consideration-list">
+              <div class="consideration-row"><span class="risk-icon risk-water">≈</span><span class="consideration-text"><strong>Flood exposure</strong><small>Screen mapped flood information</small></span><span class="risk-tag tag-neutral">PENDING</span><span class="chevron">›</span></div>
+              <div class="consideration-row"><span class="risk-icon risk-slope">⌁</span><span class="consideration-text"><strong>Terrain &amp; slope</strong><small>Review elevation and terrain context</small></span><span class="risk-tag tag-neutral">PENDING</span><span class="chevron">›</span></div>
+              <div class="consideration-row"><span class="risk-icon risk-soil">◉</span><span class="consideration-text"><strong>Soil context</strong><small>Check mapped soil estimates</small></span><span class="risk-tag tag-neutral">PENDING</span><span class="chevron">›</span></div>
+              <div class="consideration-row"><span class="risk-icon risk-history">↗</span><span class="consideration-text"><strong>Recorded hazards nearby</strong><small>Look for documented events</small></span><span class="risk-tag tag-neutral">PENDING</span><span class="chevron">›</span></div>
+            </div>
+            <div class="summary-foot"><span class="info-dot">i</span> No parcel boundary · indicative area screening only</div>
+          </div>
+        </section>
+
+        <section class="report-section" id="reportSection" aria-live="polite">
+          <div class="report-heading"><div><span class="card-kicker">SCREENING REPORT</span><h2>What to know about this site</h2><p>A transparent first pass, with the evidence and data limits shown together.</p></div><span class="report-version">DRAFT · DEMONSTRATION DATA</span></div>
+          <div class="report-placeholder" id="reportPlaceholder"><span class="placeholder-mark">✳</span><div><strong>Your screening report will appear here</strong><p>Enter a site location above to create a structured summary and follow-up checklist.</p></div><span class="placeholder-arrow">↑</span></div>
+          <div class="report-output hidden" id="reportOutput"></div>
+        </section>
+        <footer class="page-footer"><span>© 2026 TerraScope · Early concept</span><span><i></i> DEMO MODE — no live hazard data connected</span><a href="#top">Back to top ↑</a></footer>
+      </div>
+    </main>
+    <div class="toast" id="toast" role="status"></div>
+    <dialog id="boundaryDialog" class="modal"><div class="modal-top"><div><span class="card-kicker">PARCEL BOUNDARY</span><h3>Add a site outline</h3></div><button class="modal-close" id="closeModal" aria-label="Close">×</button></div><p>For this prototype, use the illustrative plot outline shown on the map. Boundary upload and drawing tools can be connected in a future version.</p><div class="modal-preview"><span class="preview-polygon"></span><span>Illustrative 0.18 ha site boundary</span></div><div class="modal-actions"><button class="secondary-button" id="cancelBoundary">Cancel</button><button class="primary-small" id="confirmBoundary">Use sample boundary</button></div></dialog>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>
