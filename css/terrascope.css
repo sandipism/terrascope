@@ -465,3 +465,4 @@
   .ts-review .ts-map-host, .ts-lmap { min-height: 420px; height: 420px; }
   .ts-lmap-hint { left: 12px; right: 60px; transform: none; max-width: none; top: 90px; }
 }
+.ts-progress-note { margin-top: 8px; font-size: 13px; color: var(--ts-amber); }

@@ -96,7 +96,7 @@ method, bump `version`, and set `reviewedBy`. Both are printed on every report.
 
 - OpenStreetMap data is © OpenStreetMap contributors, under the ODbL. The attribution in the
   footer, on the map and in every report must stay.
-- The public Overpass API (`overpass-api.de`) is a shared, free service with a fair-use policy.
+- OpenStreetMap queries go to public Overpass servers (`overpass-api.de`, then `maps.mail.ru`, then `overpass.private.coffee`), falling back automatically when one is busy or down. These are shared, free services with fair-use policies.
   It's fine for a personal site with modest traffic. For heavier use, run your own Overpass
   instance or a pre-extracted Nepal dataset, and set `overpassEndpoint` when creating the provider.
 - Terrain Tiles are AWS Open Data; their source datasets ask for attribution, which the report includes.

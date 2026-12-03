@@ -5,7 +5,14 @@
 (function (TS) {
   'use strict';
 
-  const DEFAULT_ENDPOINT = 'https://overpass-api.de/api/interpreter';
+  /* Public Overpass instances, tried in order. A busy, failing or slow one is skipped. */
+  const DEFAULT_ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
+  ];
+  const DEFAULT_ENDPOINT = DEFAULT_ENDPOINTS[0];
+  const ATTEMPT_TIMEOUT_MS = 35000;
 
   /* Parses filters like ["amenity"="hospital"] or ["leisure"~"^(park|pitch)$"] into a predicate on tags. */
   function compileFilter(filter) {
@@ -25,45 +32,112 @@
     return out;
   }
 
-  /* Builds one Overpass query for the requested searches. */
-  function buildQuery(lat, lon, { roadsR, waterR, openR, facilities }, method) {
+  /* Builds small Overpass queries for the requested searches: one for lines and areas
+     (roads, waterways, open spaces, with geometry) and one for facilities (points).
+     Small queries with a short time budget are far more likely to be accepted by a busy server. */
+  function buildQueries(lat, lon, { roadsR, waterR, openR, facilities }, method) {
     const at = r => `(around:${Math.round(r)},${lat.toFixed(6)},${lon.toFixed(6)})`;
-    const lines = ['[out:json][timeout:45];'];
-    if (roadsR) {
-      lines.push(`(way${at(roadsR)}["highway"~"^(${method.roads.motorable.join('|')})$"];);`, 'out geom tags;');
-    }
+    const head = '[out:json][timeout:25][maxsize:67108864];';
+    const queries = [];
+    const ways = [];
+    if (roadsR) ways.push(`way${at(roadsR)}["highway"~"^(${method.roads.motorable.join('|')})$"];`);
     if (waterR) {
       const kinds = [].concat(...method.waterways.kinds.map(k => k.osm));
-      lines.push(`(way${at(waterR)}["waterway"~"^(${kinds.join('|')})$"];);`, 'out geom tags;');
+      ways.push(`way${at(waterR)}["waterway"~"^(${kinds.join('|')})$"];`);
     }
-    if (openR) {
-      lines.push(`(${method.openSpace.osm.map(f => `way${at(openR)}${f};`).join('')});`, 'out geom tags;');
-    }
+    if (openR) method.openSpace.osm.forEach(f => ways.push(`way${at(openR)}${f};`));
+    if (ways.length) queries.push(`${head}(${ways.join('')});out geom tags;`);
     if (facilities.length) {
-      const parts = [];
-      facilities.forEach(f => f.osm.forEach(filter => parts.push(`nwr${at(f.radius)}${filter};`)));
-      lines.push(`(${parts.join('')});`, 'out center tags;');
+      queries.push(`${head}(${mergeFilters(facilities).map(c => `nwr${at(c.radius)}${c.filter};`).join('')});out center tags;`);
     }
-    return lines.join('\n');
+    return queries;
+  }
+  /* Merges facility filters that share a search radius and tag key into one clause,
+     e.g. ["amenity"="police"] and ["amenity"~"^(clinic|doctors)$"] at 3 km become
+     ["amenity"~"^(police|clinic|doctors)$"]. Fewer clauses = cheaper query. */
+  function mergeFilters(facilities) {
+    const groups = new Map();
+    facilities.forEach(f => f.osm.forEach(filter => {
+      const m = filter.match(/^\["([^"]+)"(=|~)"([^"]*)"\]$/);
+      if (!m) return;
+      const [, key, op, value] = m;
+      const alts = op === '=' ? [value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')] : value.replace(/^\^\(/, '').replace(/\)\$$/, '').split('|');
+      const k = `${Math.round(f.radius)}|${key}`;
+      if (!groups.has(k)) groups.set(k, { radius: f.radius, key, alts: new Set() });
+      alts.forEach(a => groups.get(k).alts.add(a));
+    }));
+    return [...groups.values()].map(g => {
+      const alts = [...g.alts];
+      return { radius: g.radius, filter: alts.length === 1 && /^[\w:-]+$/.test(alts[0]) ? `["${g.key}"="${alts[0]}"]` : `["${g.key}"~"^(${alts.join('|')})$"]` };
+    });
   }
 
-  async function runQuery(query, endpoint, signal) {
+  // Kept for compatibility with earlier code and tests.
+  const buildQuery = (lat, lon, opts, method) => buildQueries(lat, lon, opts, method).join('\n');
+
+  class AttemptError extends Error {}
+
+  /* Servers that failed recently are tried last for a few minutes, so one outage
+     doesn't slow down every query. */
+  const recentFailures = new Map();
+  const FAILURE_MEMORY_MS = 5 * 60 * 1000;
+  function orderEndpoints(endpoints) {
+    const now = Date.now();
+    const ok = [], failed = [];
+    endpoints.forEach(e => ((now - (recentFailures.get(e) || 0)) < FAILURE_MEMORY_MS ? failed : ok).push(e));
+    return ok.concat(failed);
+  }
+
+  async function attempt(query, endpoint) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
     let response;
     try {
       response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
         body: 'data=' + encodeURIComponent(query),
-        signal
+        signal: controller.signal
       });
     } catch (err) {
-      if (err.name === 'AbortError') throw new Error('OpenStreetMap took too long to respond.');
-      throw new Error('OpenStreetMap could not be reached. Check your internet connection.');
+      // Overpass error responses (busy, overloaded) often lack CORS headers, so the browser
+      // reports them as a network failure. Treat as "server unavailable", not "you are offline".
+      throw new AttemptError(err.name === 'AbortError' ? 'timed out' : 'unavailable or busy');
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.status === 429) throw new Error('The OpenStreetMap service is busy (too many requests). Try again in a minute.');
-    if (response.status === 504) throw new Error('The OpenStreetMap service timed out. Try again shortly.');
-    if (!response.ok) throw new Error(`The OpenStreetMap service returned an error (${response.status}).`);
-    return response.json();
+    if (response.status === 429) throw new AttemptError('busy (too many requests)');
+    if (!response.ok) throw new AttemptError(`error ${response.status}`);
+    let json;
+    try { json = await response.json(); } catch (e) { throw new AttemptError('returned an unreadable response'); }
+    if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark)) throw new AttemptError('too busy to finish the query');
+    return json;
+  }
+
+  /* Runs one query, trying each endpoint in turn until one succeeds. */
+  async function runQuery(query, endpoints, onStatus) {
+    const failures = [];
+    for (let round = 0; round < 2; round++) {
+      if (round) {
+        if (onStatus) onStatus('All OpenStreetMap servers were busy; retrying in a few seconds…');
+        await new Promise(r => setTimeout(r, 5000));
+      }
+      for (const endpoint of orderEndpoints(endpoints)) {
+        try {
+          const json = await attempt(query, endpoint);
+          recentFailures.delete(endpoint);
+          return { json, endpoint };
+        } catch (err) {
+          recentFailures.set(endpoint, Date.now());
+          const host = endpoint.replace(/^https?:\/\/([^/]+).*$/, '$1');
+          failures.push(`${host}: ${err.message}`);
+          if (onStatus) onStatus(`OpenStreetMap server ${host} ${err.message}; trying another…`);
+        }
+      }
+    }
+    const e = new Error(`All OpenStreetMap servers were busy or unavailable (${failures.join('; ')}). This is common at peak times; try again in a few minutes.`);
+    e.userFacing = true;
+    throw e;
   }
 
   /* Turns Overpass elements into { kind, tags, name, coords|coord } features. */
@@ -99,7 +173,8 @@
       if (!coord || seen.has(key)) return;
       seen.add(key);
       items.forEach(item => {
-        if (item.match.some(fn => fn(tags))) facilities[item.id].push({ key, tags, name: tags.name || tags['name:en'] || '', coord });
+        const name = tags['name:en'] && tags.name && tags['name:en'] !== tags.name ? `${tags['name:en']} (${tags.name})` : (tags['name:en'] || tags.name || '');
+        if (item.match.some(fn => fn(tags))) facilities[item.id].push({ key, tags, name, coord });
       });
     });
     return { roads, waterways, openSpaces, facilities, osmTimestamp: json.osm3s && json.osm3s.timestamp_osm_base };
@@ -109,18 +184,29 @@
    * Fetches roads, waterways and facilities around a point in up to two passes:
    * a first search at the smaller radii, then one wider search only for what was not found.
    */
-  async function fetchContext(lat, lon, method, { endpoint = DEFAULT_ENDPOINT, onPass, timeoutMs = 60000 } = {}) {
+  async function fetchContext(lat, lon, method, { endpoint, endpoints, onPass, onStatus } = {}) {
     const items = facilityItems(method);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
+    const list = endpoints || (endpoint ? [endpoint].concat(DEFAULT_ENDPOINTS.filter(e => e !== endpoint)) : DEFAULT_ENDPOINTS);
+    const used = new Set();
+    async function run(queries) {
+      // Sequential on purpose: public servers allow only a couple of parallel requests per user.
+      const merged = { elements: [], osm3s: null };
+      for (const q of queries) {
+        const { json, endpoint: ep } = await runQuery(q, list, onStatus);
+        used.add(ep.replace(/^https?:\/\/([^/]+).*$/, '$1'));
+        merged.elements.push(...(json.elements || []));
+        merged.osm3s = merged.osm3s || json.osm3s;
+      }
+      return merged;
+    }
+    {
       if (onPass) onPass(1);
-      const first = parse(await runQuery(buildQuery(lat, lon, {
+      const first = parse(await run(buildQueries(lat, lon, {
         roadsR: method.roads.radii[0],
         waterR: method.waterways.radii[0],
         openR: method.openSpace ? method.openSpace.radii[0] : 0,
         facilities: items.map(i => ({ ...i, radius: i.radii[0] }))
-      }, method), endpoint, controller.signal), method, items);
+      }, method)), method, items);
 
       const minOpen = method.openSpace ? method.openSpace.minAreaM2 : 0;
       first.openSpaces = first.openSpaces.filter(o => o.area >= minOpen);
@@ -133,23 +219,21 @@
       const needOpen = method.openSpace && !first.openSpaces.length && method.openSpace.radii[1];
       if (needRoads || needWater || needOpen || needItems.length) {
         if (onPass) onPass(2);
-        const second = parse(await runQuery(buildQuery(lat, lon, {
+        const second = parse(await run(buildQueries(lat, lon, {
           roadsR: needRoads ? method.roads.radii[1] : 0,
           waterR: needWater ? method.waterways.radii[1] : 0,
           openR: needOpen ? method.openSpace.radii[1] : 0,
           facilities: needItems.map(i => ({ ...i, radius: i.radii[1] }))
-        }, method), endpoint, controller.signal), method, items);
+        }, method)), method, items);
         if (needRoads) { first.roads = second.roads; searched.roads = method.roads.radii[1]; }
         if (needWater) { first.waterways = second.waterways; searched.waterways = method.waterways.radii[1]; }
         if (needOpen) { first.openSpaces = second.openSpaces.filter(o => o.area >= minOpen); searched.openSpaces = method.openSpace.radii[1]; }
         needItems.forEach(i => { first.facilities[i.id] = second.facilities[i.id]; searched[i.id] = i.radii[1]; });
       }
-      return { ...first, items, searched, retrievedAt: new Date().toISOString(), endpoint };
-    } finally {
-      clearTimeout(timer);
+      return { ...first, items, searched, retrievedAt: new Date().toISOString(), servers: [...used] };
     }
   }
 
   TS.sources = TS.sources || {};
-  TS.sources.overpass = { DEFAULT_ENDPOINT, fetchContext, buildQuery, parse, compileFilter, facilityItems };
+  TS.sources.overpass = { mergeFilters, DEFAULT_ENDPOINT, DEFAULT_ENDPOINTS, fetchContext, buildQuery, buildQueries, parse, compileFilter, facilityItems };
 })(window.TerraScope = window.TerraScope || {});

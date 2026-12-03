@@ -18,7 +18,7 @@
     const date = osm && osm.osmTimestamp ? osm.osmTimestamp.slice(0, 10) : '';
     return [{
       label: 'OpenStreetMap',
-      detail: `© OpenStreetMap contributors (ODbL), via the Overpass API${date ? ` · map data as of ${date}` : ''}${extra ? ` · ${extra}` : ''}`,
+      detail: `© OpenStreetMap contributors (ODbL), via the Overpass API${osm && osm.servers && osm.servers.length ? ` (${osm.servers.join(', ')})` : ''}${date ? ` · map data as of ${date}` : ''}${extra ? ` · ${extra}` : ''}`,
       url: 'https://www.openstreetmap.org/copyright',
       connected: true
     }];
@@ -331,12 +331,15 @@
           radius = Math.max(radius, far + method.terrain.slopeKernelM * 2);
         }
         progress({ step: 1, total: steps.length, label: steps[1] });
+        let pass2 = false;
         const [demRes, osmRes, lsRes, incRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
             endpoint: opts.overpassEndpoint,
-            onPass: pass => { if (pass === 2) progress({ step: 2, total: steps.length, label: steps[2] }); }
+            endpoints: opts.overpassEndpoints,
+            onPass: pass => { if (pass === 2) { pass2 = true; } if (pass === 2) progress({ step: 2, total: steps.length, label: steps[2] }); },
+            onStatus: note => progress({ step: pass2 ? 2 : 1, total: steps.length, label: steps[pass2 ? 2 : 1], note })
           }),
           method.landslide ? TS.sources.landslide.screen(site[0], site[1], method.landslide) : Promise.reject(new Error('Not configured.')),
           method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.'))

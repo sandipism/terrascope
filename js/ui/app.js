@@ -226,7 +226,7 @@
       if (state.status === 'loading') hint.textContent = 'Generating…';
       else if (missing.length) hint.textContent = `Still needed: ${missing.join(', ')}.`;
       else if (map.isSketching()) hint.textContent = 'Finish or cancel the boundary sketch first.';
-      else hint.textContent = provider.isLive ? 'Ready. Takes 5–30 seconds while public data loads.' : 'Ready. Takes a few seconds; category content is illustrative in demo mode.';
+      else hint.textContent = provider.isLive ? 'Ready. Usually takes 10–60 seconds while public data loads.' : 'Ready. Takes a few seconds; category content is illustrative in demo mode.';
       ref('generateLabel').textContent = state.report ? 'Regenerate report' : 'Generate screening report';
     }
 
@@ -279,6 +279,7 @@
             <div class="ts-spinner" aria-hidden="true"></div>
             <div><strong>Preparing your screening…</strong>
               <ol class="ts-progress">${steps.map((s, i) => `<li class="${i < cur ? 'is-done' : i === cur ? 'is-current' : ''}">${esc(s)}</li>`).join('')}</ol>
+              ${state.progress && state.progress.note ? `<p class="ts-progress-note">${esc(state.progress.note)}</p>` : ''}
             </div>
           </div>
           <div class="ts-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>`;
