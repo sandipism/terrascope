@@ -8,12 +8,15 @@
   'use strict';
   const SIZE = 256;
 
+  let RELAY = null; // set from method.landslide.relay; prefix to which the target URL is appended
+  const via = url => (RELAY && /^https?:/.test(url) ? RELAY + encodeURIComponent(url) : url);
+
   async function featureValue(fi, lat, lon, signal) {
     const d = 0.0005;
     const url = `${fi.service}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetFeatureInfo&LAYERS=${fi.layer}&QUERY_LAYERS=${fi.layer}`
       + `&STYLES=&SRS=EPSG:4326&BBOX=${(lon - d).toFixed(6)},${(lat - d).toFixed(6)},${(lon + d).toFixed(6)},${(lat + d).toFixed(6)}`
       + '&WIDTH=101&HEIGHT=101&X=50&Y=50&INFO_FORMAT=application/json';
-    const res = await fetch(url, { signal });
+    const res = await fetch(via(url), { signal });
     if (!res.ok) throw new Error(`map service error ${res.status}`);
     const json = await res.json();
     const f = json.features && json.features[0];
@@ -30,7 +33,7 @@
     for (let x = Math.floor(p.x); x <= Math.floor(q.x); x++) {
       for (let y = Math.floor(p.y); y <= Math.floor(q.y); y++) {
         const url = template.replace('{z}', zoom).replace('{x}', x).replace('{y}', y);
-        jobs.push(fetch(url, { signal }).then(async res => {
+        jobs.push(fetch(via(url), { signal }).then(async res => {
           if (res.status === 404) return; // no tile = no data here
           if (!res.ok) throw new Error(`tile request failed (${res.status})`);
           const bitmap = await createImageBitmap(await res.blob());
@@ -86,6 +89,7 @@
 
   /* Returns one entry per configured map: { map, status: 'ok'|'not-connected'|'error', result?, error? } */
   async function screen(lat, lon, cfg, { timeoutMs = 45000 } = {}) {
+    RELAY = cfg.relay || null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
