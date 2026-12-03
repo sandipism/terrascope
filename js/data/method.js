@@ -115,7 +115,7 @@
           label: 'Rainfall-induced landslide susceptibility (WRRDC)',
           shortLabel: 'WRRDC 2025',
           // Set to your hosted copy once exported, e.g. './data/landslide-wrradc/{z}/{x}/{y}.png'
-          // (see tools/README.md). Until then this map is shown as "not connected".
+          // (see the data-tools branch: https://github.com/sandipism/terrascope/tree/data-tools). Until then this map is shown as "not connected".
           tiles: null,
           maxZoom: 12,
           classes: [

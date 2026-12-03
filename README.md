@@ -30,7 +30,7 @@ TerraScope now uses **public data, fetched directly by the browser**. There is n
 | Emergency services & open space | OpenStreetMap: police, fire station, parks and grounds | **Live** |
 | Everyday services | OpenStreetMap: market/supermarket, bank/ATM, bus stop | **Live** |
 | Parcel shape & size | Your outline | Calculated |
-| Landslide susceptibility | 1) WRRDC map (Pradhan, Ghimire & Bishwas 2025) via a hosted copy; 2) METEOR 2020 maps | **Reader ready**; WRRDC needs the data exported (see `tools/README.md`); METEOR blocked by its server (see below) |
+| Landslide susceptibility | 1) WRRDC map (Pradhan, Ghimire & Bishwas 2025) via a hosted copy; 2) METEOR 2020 maps | **Reader ready**; WRRDC needs the data exported (see the [`data-tools` branch](https://github.com/sandipism/terrascope/tree/data-tools)); METEOR blocked by its server (see below) |
 | Recorded hazard events | BIPAD portal incident API (landslide, flood, inundation, erosion, heavy rainfall, GLOF, avalanche, earthquake within 5 km) | **Live** |
 | Open space nearby | OpenStreetMap areas (parks, grounds, school grounds, grass, meadow) with size; assembly points | **Live** |
 | Soil context | — | Not connected |
@@ -57,7 +57,7 @@ attribution for many non-commercial uses; check them if the site becomes commerc
 ### WRRDC landslide map
 
 The WRRDC map is in Google Earth Engine, which public websites can't query. TerraScope reads a
-hosted copy instead. `tools/README.md` explains how to export it (or obtain it from WRRDC) and
+hosted copy instead. The [`data-tools` branch](https://github.com/sandipism/terrascope/tree/data-tools) explains how to export it (or obtain it from WRRDC) and
 convert it into tiles. Until then the report lists it as "not connected" with a link and citation.
 The licence is not stated, so confirm republishing with WRRDC first.
 
@@ -138,9 +138,7 @@ js/ui/map-view.js              Schematic site plan (fallback when Leaflet is una
 js/vendor/leaflet/             Leaflet 1.9.4 (bundled)
 js/data/sources/landslide.js   Reads classed landslide tiles (WRRDC copy, METEOR)
 js/data/sources/bipad.js       BIPAD incident records
-tools/                         WRRDC export script and GeoTIFF-to-tiles converter
 js/ui/app.js                   Controller and public TerraScope.mount() API
-original/                      The original prototype, unchanged, for reference
 ```
 
 ## Connecting to sandip-acharya.com.np (Next.js static export on GitHub Pages)
