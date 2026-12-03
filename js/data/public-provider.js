@@ -241,7 +241,7 @@
     }];
     if (!soil.covered) {
       return {
-        status: 'none-found', basis: 'NARC soil map',
+        status: 'no-coverage', basis: 'NARC soil map (cropland only)',
         summary: 'The NARC soil map has no data here. It covers cropland only, and this location is not mapped as cropland.',
         facts: [{ label: 'NARC response', value: soil.message }], observations: [], evidence,
         resolution: 'Cropland only.'

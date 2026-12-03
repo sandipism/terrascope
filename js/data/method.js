@@ -109,7 +109,7 @@
        so no class thresholds are invented here. A map with tiles: null is listed as not connected. */
     landslide: {
       surroundingsRadiusM: 500,
-      relay: null, // same relay as soil.relay; needed for METEOR, whose server sends a duplicated CORS header
+      relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url=', // needed for METEOR, whose server sends a duplicated CORS header
       maps: [
         {
           id: 'wrradc',
@@ -186,7 +186,7 @@
        'https://terrascope-relay.<your-subdomain>.workers.dev/?url='. See the README. */
     soil: {
       api: 'https://soil.narc.gov.np/soil/api/soildata',
-      relay: null
+      relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url='
     }
   };
 })(window.TerraScope = window.TerraScope || {});
