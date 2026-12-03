@@ -141,6 +141,12 @@ js/data/sources/bipad.js       BIPAD incident records
 js/ui/app.js                   Controller and public TerraScope.mount() API
 ```
 
+## Releasing a new version
+
+Browsers cache the app's files (the website sends a 4-hour cache header). When you change TerraScope,
+update the version string in `index.html`: the `?v=` on every script and stylesheet, and
+`window.TERRASCOPE_VERSION`. Browsers then fetch the new files. The version shows in the app footer.
+
 ## Connecting to sandip-acharya.com.np (Next.js static export on GitHub Pages)
 
 TerraScope is plain static files, so the website only has to serve this folder and mount it.

@@ -149,7 +149,7 @@
   </section>
 
   <footer class="ts-footer">
-    <span>TerraScope · early concept</span>
+    <span>TerraScope · early concept${window.TERRASCOPE_VERSION ? ` · version ${esc(window.TERRASCOPE_VERSION)}` : ''}</span>
     ${demo ? '<span><i aria-hidden="true"></i>Demo mode: no live hazard, terrain, soil or cadastral data connected</span>' : '<span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a></span>'}
   </footer>
   <div class="ts-toast" data-ref="toast" role="status" aria-live="polite"></div>
