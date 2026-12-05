@@ -1,0 +1,103 @@
+# TerraScope 2.0 — suitability scoring methodology
+
+**Status:** provisional (model `2.0-draft`). This is a preliminary screening method using public
+data. It is **not** engineering certification, a site investigation, a legal opinion or regulatory
+approval. All weights, curves and caps live in [`js/suitability/model.js`](../js/suitability/model.js);
+the calculation is in [`js/suitability/engine.js`](../js/suitability/engine.js).
+
+## 1. Structure
+
+`indicator (0–100) → factor (weighted mean of indicators) → use score (weighted mean of factors) → constraint caps`
+
+Three uses are scored independently: residential, commercial, agricultural.
+Classes: 80–100 highly suitable · 60–79 suitable · 40–59 moderately suitable · 20–39 low · 0–19 very low.
+
+## 2. Factor weights (as provided, kept)
+
+| Factor | Residential | Commercial | Agricultural |
+|---|---:|---:|---:|
+| Hazard safety | 35 | 30 | 25 |
+| Accessibility | 25 | 35 | 10 |
+| Amenities | 20 | 20 | 5 |
+| Terrain & land use | 15 | 10 | 20 |
+| Soil & water | 5 | 5 | 40 |
+
+**Adjustments after reviewing the available data**
+- *Climate* (agriculture) has no dedicated weight and no climate dataset is connected, so an elevation-zone
+  proxy (Nepal's agro-ecological belts) is scored **inside "terrain & land use"** (30% of that factor).
+- *Hazard safety* is not a plain average: ½ × worst hazard + ½ × mean, so one severe hazard dominates.
+- Weights were otherwise kept; with the current data coverage, hazard indicators carry the most uncertainty,
+  which is reflected in confidence rather than by changing weights.
+
+## 3. Indicators and thresholds
+
+All curves are piecewise-linear between the listed points (see `model.js`).
+
+| Factor | Indicator | Data | Scoring |
+|---|---|---|---|
+| Hazard | Landslide susceptibility | METEOR 2020 rainfall- & earthquake-triggered maps (~90 m) | Worse of the two classes: very low 100 · low 80 · medium 55 · high 25 · very high 5; capped at (nearby class score + 30) if a higher class lies within 500 m; −10 if BIPAD records precisely-located landslides within 1 km. If the map is unavailable: slope proxy (90th-percentile slope; quality 0.35). |
+| Hazard | Flood exposure (proxy) | OSM rivers/streams + 30 m elevation | Safer of: height above nearest channel (0 m→5, 2→20, 5→50, 10→75, 20→95) and distance (0→5, 50→30, 150→60, 300→80, 600 m→95); −10 if lower than surroundings; −10 if precise flood/inundation records within 1 km. |
+| Access | Road, main road, public transport | OSM | Distance decay (road: 50 m→100, 250 m→72, 1 km→35, 3 km→5). Residential 0.6/0.25/0.15; commercial 0.4/0.4/0.2; agriculture road 0.6 + main road 0.4. |
+| Amenities | School, hospital, clinic, market, pharmacy, bank; activity centre | OSM | Distance decay per facility; commercial uses an activity-centre count (schools, banks, markets, clinics, pharmacies within 2 km). |
+| Terrain | Slope | Terrain Tiles (~30 m) | Effective slope = 0.6 × median + 0.4 × 90th pct. Residential optimum ≤8°, 30°→25; commercial ≤5°, 25°→20; agriculture ≤3°, 15°→70, 35°→20 (terracing possible). |
+| Terrain | Land use | OSM land use at the point; else NARC cropland / SoilGrids built-up mask | Compatibility tables per use (e.g. farmland: agriculture 100, residential 70). |
+| Terrain | Climate (agriculture) | Elevation | ≤1,000 m 100 · 2,000 m 85 · 2,800 m 60 · 3,500 m 30 · 4,200 m 8. |
+| Soil & water | Agriculture: pH, texture, organic carbon, stoniness, irrigation water | NARC (cropland) preferred, else SoilGrids 250 m; OSM canals/rivers | pH: 6.0–7.5 → 100, 5.5 → 70, 5.0 → 45, 8.0 → 75, 8.5 → 45 (general field-crop range; crop-specific ranges differ — e.g. tea prefers acidic soils). Texture: loam 100 … sand 25. Organic C: 20 g/kg → 95. Gravel 15–30 cm: 35% → 65. Water: ≤300 m → 100, 1.5 km → 50. |
+| Soil & water | Residential/commercial: subsoil clay | SoilGrids 60–100 cm | Shrink–swell proxy: ≤25% clay 85, 45% → 45, 60% → 25; −20 for organic-rich soil. |
+
+**Irrigation vs flood:** proximity to water is *beneficial* only in the agricultural water indicator
+(distance only). Flood exposure uses height above the channel, so a field 300 m from a canal and 10 m
+above the river scores well for both, while a riverbank 1 m above the river is penalised for flooding.
+
+**Double-counting avoided:** slope feeds the terrain factor; it only feeds hazard when the landslide map is
+unavailable (flagged as a proxy with low quality). BIPAD incident records act as small modifiers, not a
+separate factor, because they partly reflect the same hazards the maps describe.
+
+## 4. Constraints (caps)
+
+Good access or amenities cannot offset hazards or legal restrictions:
+
+| Condition | Residential | Commercial | Agricultural |
+|---|---:|---:|---:|
+| Always: score ≤ hazard safety + margin | +20 | +20 | +30 |
+| No hazard data at all | 59 | 59 | 59 |
+| Very high landslide susceptibility at the site | 15 | 15 | 30 |
+| Site at a mapped river/stream channel (< 2 m above) | 10 | 10 | 10 |
+| Inside a mapped protected area / national park | 10 | 10 | 25 |
+| Typical slope > 35° | 15 | 15 | 25 |
+| Water body / glacier | 5 | 5 | 5 |
+| Existing built-up land use (OSM, or SoilGrids built-up mask) | — | — | 35 |
+
+## 5. Missing data and confidence
+
+- A factor without data is excluded and its weight redistributed; **its absence lowers confidence**.
+- "Nothing mapped" in OpenStreetMap is scored at the search radius with reduced quality, never as ideal.
+- Confidence = Σ(factor weight × coverage × source quality) / Σ weights. High ≥ 70, Medium 45–69, Low < 45.
+- Source quality: METEOR map 0.7, slope proxy 0.35, flood proxy 0.5, OSM 0.75 (absent 0.5), slope 0.6,
+  OSM land use 0.6, derived land use 0.4, climate proxy 0.4, NARC 0.7, SoilGrids 0.45 (0.3 if nearest cell).
+
+## 6. Data sources and resolution
+
+| Data | Source | Resolution / notes | Licence |
+|---|---|---|---|
+| Elevation, slope | AWS Terrain Tiles (SRTM for Nepal) | ~30 m | Open (attribution) |
+| Landslide susceptibility | METEOR project, 2020 | ~90–100 m regional model | ODbL |
+| Roads, waterways, facilities, land use, protected areas | OpenStreetMap via Overpass | Volunteer-mapped; completeness varies | ODbL |
+| Disaster records | BIPAD portal (Govt. of Nepal) | Points; many at ward/municipality centres | Public portal |
+| Soil properties | ISRIC SoilGrids 2.0 | 250 m model; built-up masked | CC-BY 4.0 |
+| Soil fertility | NARC soil API | Cropland only | © NARC |
+
+## 7. Limitations and outstanding scientific work
+
+1. **No flood hazard map.** Flood exposure is a geometric proxy; it misses flash floods, debris flows,
+   GLOFs and urban drainage flooding. Connecting an authoritative flood map is the top priority.
+2. **WRRDC landslide map removed** (it could not be loaded from Earth Engine). Landslide susceptibility now
+   relies on one source (METEOR 2020, ~90 m) without independent corroboration.
+3. **Seismic hazard is not differentiated**; all of Nepal is high-seismic (NBC 105 applies everywhere).
+4. **Climate** is an elevation proxy; rainfall, temperature and growing-season data are not used.
+5. **Legal restrictions** are limited to protected areas mapped in OpenStreetMap; zoning, setbacks, river
+   right-of-way, forest land and title are not checked.
+6. **Groundwater / water supply** for households is not assessed.
+7. Weights and thresholds are **expert-judgement defaults**; they have not been calibrated against observed
+   outcomes and should be reviewed (and versioned) by the method owner.
+8. Crop-specific suitability (e.g. rice vs tea) is not modelled; agricultural scores describe general field crops.

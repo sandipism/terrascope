@@ -1,590 +1,315 @@
 /* ============================================================================
-   TerraScope · app controller
-   ----------------------------------------------------------------------------
-   Public API:
-     const app = TerraScope.mount(elementOrSelector, {
-       provider,          // defaults to TerraScope.providers.demo
-       initialSite,       // { name, lat, lon, use, area, areaUnit } (optional)
-       onReport(report),  // called after each successful report
-       simulateFailure,   // demo only: first generate attempt fails, to show the error state
-       fileExports        // default true; false hides Print/PDF and file downloads (e.g. in sandboxed frames)
-     });
-     app.getReport(); app.getState();
+   TerraScope 2.0 · map-first application
+   TerraScope.mount(el, { provider }) → fullscreen map, floating controls,
+   Analyze site → suitability dashboard → optional downloadable report.
    ========================================================================== */
 (function (TS) {
   'use strict';
   const esc = s => TS.util.escapeHtml(s);
-  let instances = 0;
 
-  const EXAMPLE = { name: 'Bhaisepati hillside plot', lat: '27.65880', lon: '85.30760', use: 'residential', area: '8', areaUnit: 'ropani' };
-  const BOUNDARY_LABEL = { sketch: 'Sketched outline (approximate)', pasted: 'Outline from pasted coordinates', file: 'Outline from uploaded file', sample: 'Sample outline (fictional)' };
+  const ICON = {
+    search: '<path d="M11 4a7 7 0 1 0 4.4 12.4l4.1 4.1 1.4-1.4-4.1-4.1A7 7 0 0 0 11 4Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-7.2 8.6L12 15.6l7.2-4 1.8 1-9 5-9-5 1.8-1Zm0 4L12 19.6l7.2-4 1.8 1-9 5-9-5 1.8-1Z"/>',
+    locate: '<path d="M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1V2Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/>',
+    draw: '<path d="M5 4h4v2H7.4l9.2 9.2V13h2v4h-4v-2h1.6L7 5.8V8H5V4Zm-1 14h4v2H4v-2Zm12-14h4v4h-2V6h-2V4Z"/>',
+    plus: '<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/>', minus: '<path d="M5 11h14v2H5z"/>'
+  };
+  const svg = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
   TS.mount = function mount(target, options = {}) {
     const root = typeof target === 'string' ? document.querySelector(target) : target;
-    if (!root) throw new Error(`TerraScope.mount: element not found (${target})`);
-    const uid = `ts${++instances}`;
-    const provider = options.provider || (TS.providers.createPublicProvider ? TS.providers.createPublicProvider() : TS.providers.demo);
-    let failNext = !!options.simulateFailure;
-
+    const provider = options.provider || TS.providers.createPublicProvider();
+    const cfg = TS.mapConfig;
     root.classList.add('ts');
-    root.innerHTML = TS.templates.shell(uid, { uses: TS.categories.uses(), units: TS.units.list(), provider, fileExports: options.fileExports !== false });
+    root.innerHTML = `
+      <div class="ts-map" data-ref="map"></div>
+      <form class="ts-search" data-ref="searchForm" role="search">
+        <span class="ts-logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 23.5 12.7 8l5.1 9.1 3.2-5.6L28 23.5H4Z"/></svg></span>
+        <label class="ts-sr" for="ts-q">Search a place or enter coordinates</label>
+        <input id="ts-q" data-ref="q" type="search" autocomplete="off" placeholder="Search a place or enter lat, lon" />
+        <button type="submit" class="ts-icon-btn" aria-label="Search">${svg('search')}</button>
+        <ul class="ts-results" data-ref="results" hidden></ul>
+      </form>
+      <div class="ts-tools" role="toolbar" aria-label="Map tools">
+        <button type="button" class="ts-tool" data-action="layers" aria-label="Layers" aria-expanded="false" title="Layers">${svg('layers')}</button>
+        <button type="button" class="ts-tool" data-action="locate" aria-label="Use my location" title="My location">${svg('locate')}</button>
+        <button type="button" class="ts-tool" data-action="draw" aria-label="Draw parcel" title="Draw parcel">${svg('draw')}</button>
+        <span class="ts-tool-gap"></span>
+        <button type="button" class="ts-tool" data-action="zoom-in" aria-label="Zoom in">${svg('plus')}</button>
+        <button type="button" class="ts-tool" data-action="zoom-out" aria-label="Zoom out">${svg('minus')}</button>
+      </div>
+      <div class="ts-layers" data-ref="layers" hidden>
+        <p class="ts-kicker">Base map</p>
+        <div class="ts-seg">${cfg.basemaps.map((b, i) => `<button type="button" data-basemap="${b.id}" aria-pressed="${i === 0}">${esc(b.label)}</button>`).join('')}</div>
+        <p class="ts-kicker">Overlays</p>
+        ${cfg.overlays.map(o => `<label class="ts-check${o.needsAnalysis ? ' needs-analysis' : ''}"><input type="checkbox" data-overlay="${o.id}" ${o.kind === 'context' ? 'checked' : ''}><span>${esc(o.label)}${o.needsAnalysis ? '<small>after analysis</small>' : ''}</span></label>`).join('')}
+        <div class="ts-legend" data-ref="legend" hidden></div>
+        ${cfg.unavailableOverlays.map(t => `<p class="ts-note">${esc(t)}</p>`).join('')}
+      </div>
+      <div class="ts-bottom">
+        <p class="ts-hint" data-ref="hint">Click the map or search to choose a site</p>
+        <div class="ts-sketchbar" data-ref="sketchbar" hidden>
+          <span data-ref="sketchText"></span>
+          <button type="button" data-action="undo">Undo</button><button type="button" data-action="cancel-draw">Cancel</button><button type="button" class="is-primary" data-action="finish-draw">Finish</button>
+        </div>
+        <button type="button" class="ts-analyze" data-action="analyze" disabled>Analyze site</button>
+      </div>
+      <aside class="ts-panel" data-ref="panel" hidden aria-live="polite"></aside>
+      <div class="ts-toast" data-ref="toast" role="status"></div>`;
+    const ref = n => root.querySelector(`[data-ref="${n}"]`);
 
-    const ref = name => root.querySelector(`[data-ref="${name}"]`);
-    const field = name => root.querySelector(`[data-field="${name}"]`);
-
-    const state = {
-      site: null, boundary: null, touched: {}, submitted: false,
-      status: 'idle', progress: null, error: null, report: null, reportKey: null, seq: 0, contextKey: null
-    };
+    const state = { site: null, outline: null, sketch: null, label: '', busy: false, result: null, assessment: null, selectedUse: null, seq: 0, collapsed: false };
 
     /* ---------- toast ---------- */
-    let toastTimer;
-    function toast(message) {
-      const t = ref('toast');
-      t.textContent = message;
-      t.classList.add('is-visible');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => t.classList.remove('is-visible'), 3200);
-    }
+    let tt;
+    const toast = msg => { const t = ref('toast'); t.textContent = msg; t.classList.add('is-on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('is-on'), 3200); };
 
     /* ---------- map ---------- */
-    const useLeaflet = options.map !== 'schematic' && window.L && TS.createLeafletMapView;
-    const map = (useLeaflet ? TS.createLeafletMapView : TS.createMapView)(ref('map'), {
-      onSiteMove(lat, lon) {
-        field('lat').value = String(lat);
-        field('lon').value = String(lon);
-        state.touched.lat = state.touched.lon = true;
-        update();
-        toast(`Site point set to ${TS.geo.formatPoint(lat, lon)}.`);
-      },
-      onMessage: msg => toast(msg),
-      onSketchFinish(vertices) {
-        setBoundary({ vertices, source: 'sketch', isSample: false, notes: [useLeaflet ? 'The outline was traced on satellite imagery, which can be offset by a few metres. Treat its size as approximate.' : 'The outline was sketched over a schematic background, so its position and size are approximate.'] });
-        const m = TS.geo.polygonMetrics(vertices);
-        toast(m.selfIntersects ? 'Outline added, but its edges cross. Check the corner order.' : 'Outline added from your sketch.');
-      },
-      onSketchCancel() { renderBoundary(); renderReadiness(); toast('Sketch cancelled.'); },
-      onSketchChange() { renderBoundary(); }
+    const map = L.map(ref('map'), { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(cfg.view.center, cfg.view.zoom);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+    ['ts-hazard', 'ts-context', 'ts-parcel', 'ts-site'].forEach((n, i) => { map.createPane(n).style.zIndex = 350 + i * 60; });
+
+    const basemaps = {};
+    cfg.basemaps.forEach(b => {
+      basemaps[b.id] = L.layerGroup(b.layers.map((l, i) => L.tileLayer(l.url, { maxNativeZoom: l.maxNativeZoom, maxZoom: 20, attribution: i ? '' : b.attribution })));
+    });
+    let currentBase = cfg.basemaps[0].id;
+    basemaps[currentBase].addTo(map);
+
+    const overlayLayers = {};
+    cfg.overlays.forEach(o => {
+      overlayLayers[o.id] = o.kind === 'tiles'
+        ? L.tileLayer(o.url, { pane: 'ts-hazard', opacity: o.opacity, maxNativeZoom: o.maxNativeZoom, maxZoom: 20, attribution: o.attribution })
+        : L.layerGroup().addTo(map);
     });
 
-    /* ---------- reading and validating input ---------- */
-    function readSite() {
-      const loc = TS.geo.validateLocation(field('lat').value, field('lon').value);
-      const name = field('name').value.trim();
-      const use = field('use').value;
-      const errors = { ...loc.errors };
-      if (!use) errors.use = 'Choose an intended use so the follow-up questions fit your plans.';
-      let area = null;
-      const areaRaw = field('area').value.trim().replace(/,/g, '');
-      if (areaRaw) {
-        const v = Number(areaRaw);
-        if (!Number.isFinite(v) || v <= 0) errors.area = 'Enter the area as a positive number, or leave it blank.';
-        else area = { value: v, unit: field('areaUnit').value, m2: TS.units.toM2(v, field('areaUnit').value) };
-      }
-      return {
-        name, displayName: name || 'Untitled site', use, useLabel: TS.categories.useLabel(use),
-        lat: loc.lat, lon: loc.lon, locationOk: loc.ok, area, warnings: loc.warnings, errors
-      };
+    const pin = L.marker([0, 0], { icon: L.divIcon({ className: 'ts-pin', html: '<span></span>', iconSize: [30, 30], iconAnchor: [15, 15] }), draggable: true, pane: 'ts-site', keyboard: true, title: 'Site (drag to adjust)' });
+    pin.on('dragend', () => { const p = pin.getLatLng(); setSite(p.lat, p.lng, { keepView: true, label: '' }); });
+    let outlineLayer = null;
+    const sketchLayer = L.layerGroup().addTo(map);
+
+    function setSite(lat, lon, { keepView = false, label = '', zoom } = {}) {
+      state.site = [+lat.toFixed(6), +lon.toFixed(6)];
+      state.label = label;
+      pin.setLatLng(state.site);
+      if (!map.hasLayer(pin)) pin.addTo(map);
+      if (!keepView) map.setView(state.site, zoom || Math.max(map.getZoom(), cfg.view.siteZoom));
+      if (!TS.geo.isInNepal(lat, lon)) toast('This point is outside Nepal. TerraScope is designed for sites in Nepal.');
+      updateControls();
+      markStale();
     }
 
-    const FIELD_NAMES = { lat: 'Latitude', lon: 'Longitude', use: 'Intended use', area: 'Plot area' };
+    function setOutline(vertices) {
+      state.outline = vertices;
+      if (outlineLayer) outlineLayer.remove();
+      outlineLayer = vertices ? L.polygon(vertices, { pane: 'ts-parcel', color: '#ffd166', weight: 2.5, fillColor: '#ffd166', fillOpacity: 0.12 }).addTo(map) : null;
+      if (vertices) {
+        const m = TS.geo.polygonMetrics(vertices);
+        if (!state.site || !L.polygon(vertices).getBounds().contains(state.site)) setSite(m.centroid[0], m.centroid[1], { keepView: true });
+        map.fitBounds(outlineLayer.getBounds().pad(0.5), { maxZoom: 19 });
+        toast(`Parcel drawn: ${TS.units.describe(m.area, 'ropani')}`);
+      }
+      markStale();
+    }
 
-    function renderFieldErrors(site) {
-      ['lat', 'lon', 'use', 'area'].forEach(key => {
-        const show = (state.submitted || state.touched[key]) && site.errors[key];
-        const wrap = root.querySelector(`[data-wrap="${key}"]`);
-        wrap.classList.toggle('is-invalid', !!show);
-        const input = field(key);
-        if (show) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
-        root.querySelector(`[data-error="${key}"]`).textContent = show ? site.errors[key] : '';
+    function markStale() {
+      if (state.assessment && ref('panel').dataset.state === 'ready') ref('panel').classList.add('is-stale');
+    }
+
+    function updateControls() {
+      ref('hint').hidden = !!state.site || !!state.sketch;
+      root.querySelector('[data-action="analyze"]').disabled = !state.site || state.busy || !!state.sketch;
+      root.querySelector('[data-action="analyze"]').textContent = state.busy ? 'Analyzing…' : (state.assessment ? 'Analyze again' : 'Analyze site');
+    }
+
+    /* ---------- map clicks: place pin or add sketch vertex ---------- */
+    map.on('click', e => {
+      if (state.sketch) { state.sketch.push([e.latlng.lat, e.latlng.lng]); renderSketch(); return; }
+      setSite(e.latlng.lat, e.latlng.lng, { keepView: true });
+    });
+
+    /* ---------- parcel drawing ---------- */
+    function renderSketch() {
+      sketchLayer.clearLayers();
+      ref('sketchbar').hidden = !state.sketch;
+      root.classList.toggle('is-drawing', !!state.sketch);
+      if (!state.sketch) { updateControls(); return; }
+      const pts = state.sketch;
+      if (pts.length > 1) L.polyline(pts.concat(pts.length > 2 ? [pts[0]] : []), { color: '#ffd166', weight: 2.5, dashArray: '6 5', interactive: false }).addTo(sketchLayer);
+      pts.forEach((p, i) => {
+        const mk = L.circleMarker(p, { radius: i ? 5 : 7, color: '#ffd166', weight: 2.5, fillColor: '#fff', fillOpacity: 1 }).addTo(sketchLayer);
+        if (!i) mk.on('click', ev => { L.DomEvent.stopPropagation(ev); finishSketch(); });
       });
+      ref('sketchText').textContent = pts.length < 3 ? `Click corner ${pts.length + 1} of the parcel` : `${pts.length} corners · click the first corner or Finish`;
+      root.querySelector('[data-action="finish-draw"]').disabled = pts.length < 3;
+      updateControls();
+    }
+    function finishSketch() {
+      if (!state.sketch || state.sketch.length < 3) return;
+      const v = state.sketch; state.sketch = null; renderSketch(); setOutline(v);
     }
 
-    function renderErrorSummary(site, { focus } = {}) {
-      const box = ref('errorSummary');
-      const entries = Object.entries(site.errors);
-      if (!state.submitted || !entries.length) { box.hidden = true; box.innerHTML = ''; return; }
-      box.hidden = false;
-      box.innerHTML = `<strong>${entries.length === 1 ? 'One detail needs attention' : `${entries.length} details need attention`} before the report can be generated</strong>
-        <ul>${entries.map(([k, msg]) => `<li><a href="#${uid}-${k}" data-focus="${k}">${esc(FIELD_NAMES[k])}:</a> ${esc(msg)}</li>`).join('')}</ul>`;
-      if (focus) {
-        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        box.focus({ preventScroll: true });
+    /* ---------- search: place names (OSM Nominatim) or coordinates ---------- */
+    async function search(q) {
+      const list = ref('results');
+      const pair = TS.geo.splitPair(q);
+      if (pair) {
+        let [lat, lon] = pair;
+        if (!TS.geo.isInNepal(lat, lon) && TS.geo.isInNepal(lon, lat)) [lat, lon] = [lon, lat];
+        if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { toast('Those coordinates are out of range.'); return; }
+        list.hidden = true; setSite(lat, lon); return;
       }
-    }
-
-    function renderLocationNotes(site) {
-      const box = ref('locationNotes');
-      if (!site.locationOk || !site.warnings.length) { box.innerHTML = ''; return; }
-      box.innerHTML = site.warnings.map(w => `
-        <div class="ts-alert ${w.code === 'precision' ? 'ts-alert--info' : 'ts-alert--warn'}">
-          <span>${esc(w.message)}</span>
-          ${w.code === 'swapped' ? '<button type="button" class="ts-btn ts-btn--secondary" data-action="swap">Swap values</button>' : ''}
-        </div>`).join('');
-    }
-
-    /* ---------- boundary ---------- */
-    function setBoundary(b) {
-      state.boundary = b;
-      map.setBoundary(b);
-      if (b) map.fit();
-      update();
-    }
-
-    function renderBoundary() {
-      const box = ref('boundaryStatus');
-      const site = state.site;
-      if (map.isSketching()) {
-        const n = map.sketchCount();
-        box.className = 'ts-boundary-status is-active';
-        box.innerHTML = `<span class="ts-bstat-icon" aria-hidden="true">✎</span><div><strong>Sketching on the map</strong><p>${n} corner${n === 1 ? '' : 's'} placed. Use the bar on the map to undo, cancel or finish.</p></div>`;
-      } else if (state.boundary) {
-        const b = state.boundary;
-        const m = TS.geo.polygonMetrics(b.vertices, site && site.locationOk ? [site.lat, site.lon] : null);
-        const warn = [];
-        if (m.selfIntersects) warn.push('The edges cross each other. Check the corner order.');
-        if (site && site.locationOk && !b.isSample && m.pinInside === false && m.pinToCentroid > 250) {
-          warn.push(`The outline is about ${TS.units.format(m.pinToCentroid / (m.pinToCentroid > 2000 ? 1000 : 1), 1)} ${m.pinToCentroid > 2000 ? 'km' : 'm'} from your site point. Check both refer to the same plot.`);
-        }
-        box.className = `ts-boundary-status ${b.isSample ? 'is-sample' : 'is-set'}`;
-        box.innerHTML = `
-          <span class="ts-bstat-icon" aria-hidden="true">⬡</span>
-          <div>
-            <strong>${esc(BOUNDARY_LABEL[b.source])}${b.fileName ? ` · ${esc(b.fileName)}` : ''}</strong>
-            <p>${m.vertexCount} corners · ${esc(TS.units.describe(m.area, site && site.area ? site.area.unit : 'ropani'))}</p>
-            ${(b.notes || []).concat(warn).map(n => `<p class="ts-bstat-note">${esc(n)}</p>`).join('')}
-          </div>
-          <div class="ts-bstat-actions"><button type="button" class="ts-link-btn" data-action="fit-map">Show on map</button><button type="button" class="ts-link-btn ts-danger" data-action="remove-boundary">Remove</button></div>`;
-      } else {
-        box.className = 'ts-boundary-status';
-        box.innerHTML = '<span class="ts-bstat-icon" aria-hidden="true">○</span><div><strong>No boundary added</strong><p>The report will describe a single point and skip parcel size and shape checks.</p></div>';
-      }
-      const noLoc = !(site && site.locationOk);
-      ref('sketchHint').textContent = noLoc ? 'Enter a valid location first. The sketch is placed around your site point.' : '';
-      ref('sampleHint').textContent = noLoc ? 'Enter a valid location first.' : '';
-    }
-
-    function applyBoundaryText(text, source, errorRef, extra = {}) {
-      const errEl = ref(errorRef);
+      if (q.trim().length < 2) return;
+      list.hidden = false; list.innerHTML = '<li class="ts-muted">Searching…</li>';
       try {
-        const { vertices, notes } = TS.geo.parseBoundaryText(text);
-        errEl.textContent = '';
-        setBoundary({ vertices, source, isSample: false, notes, ...extra });
-        toast('Outline added. Check its shape on the site plan.');
-        if (!(state.site && state.site.locationOk)) toast('Outline added. Enter the site coordinates to see it on the plan.');
-        return true;
-      } catch (err) {
-        errEl.textContent = err.userFacing ? err.message : 'That outline could not be read.';
-        return false;
-      }
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=np&limit=6&accept-language=en&q=${encodeURIComponent(q)}`);
+        if (!res.ok) throw new Error();
+        const items = await res.json();
+        list.innerHTML = items.length
+          ? items.map((it, i) => `<li><button type="button" data-result="${i}"><strong>${esc(it.name || it.display_name.split(',')[0])}</strong><small>${esc(it.display_name)}</small></button></li>`).join('')
+          : '<li class="ts-muted">No places found in Nepal. Try another name or enter coordinates.</li>';
+        list.onclick = ev => {
+          const b = ev.target.closest('[data-result]'); if (!b) return;
+          const it = items[+b.dataset.result];
+          list.hidden = true;
+          setSite(+it.lat, +it.lon, { label: it.name || it.display_name.split(',')[0], zoom: 16 });
+        };
+      } catch (e) { list.innerHTML = '<li class="ts-muted">Search is unavailable right now. Enter coordinates instead.</li>'; }
     }
+    ref('searchForm').addEventListener('submit', e => { e.preventDefault(); search(ref('q').value); });
+    ref('q').addEventListener('input', () => { if (!ref('q').value) ref('results').hidden = true; });
 
-    /* ---------- readiness panel & stepper ---------- */
-    function renderReadiness() {
-      const site = state.site;
-      const items = [];
-      const locErr = site.errors.lat || site.errors.lon;
-      const locWarn = site.warnings.find(w => w.code !== 'precision');
-      items.push(locErr
-        ? { s: 'missing', t: 'Location', d: 'Add a valid latitude and longitude' }
-        : { s: locWarn ? 'warn' : 'ok', t: 'Location', d: TS.geo.formatPoint(site.lat, site.lon) + (locWarn ? ' · check the note above' : '') });
-      items.push(site.use ? { s: 'ok', t: 'Intended use', d: site.useLabel } : { s: 'missing', t: 'Intended use', d: 'Choose an intended use' });
-      items.push(site.errors.area ? { s: 'missing', t: 'Plot area', d: 'Fix the area value or clear it' }
-        : site.area ? { s: 'ok', t: 'Plot area', d: `${TS.units.format(site.area.value, 2)} ${TS.units.get(site.area.unit).label}` }
-          : { s: 'optional', t: 'Plot area', d: 'Optional · not given' });
-      const b = state.boundary;
-      items.push(map.isSketching() ? { s: 'warn', t: 'Boundary', d: 'Sketch in progress: finish or cancel it' }
-        : !b ? { s: 'optional', t: 'Boundary', d: 'Optional · parcel checks will be skipped' }
-          : b.isSample ? { s: 'warn', t: 'Boundary', d: 'Sample outline: figures won’t describe your plot' }
-            : { s: 'ok', t: 'Boundary', d: BOUNDARY_LABEL[b.source] });
-      items.push(provider.isLive ? { s: 'ok', t: 'Data', d: `${provider.label}. Flood hazard maps are not connected yet.` }
-        : { s: 'warn', t: 'Data', d: 'Demo mode: category content will be illustrative' });
-
-      const ICON = { ok: '✓', warn: '!', missing: '✕', optional: '○' };
-      ref('readiness').innerHTML = items.map(i => `
-        <li class="is-${i.s}"><span class="ts-ready-icon" aria-hidden="true">${ICON[i.s]}</span><span><strong>${esc(i.t)}</strong><small>${esc(i.d)}</small></span><span class="ts-visually-hidden">${i.s === 'ok' ? 'complete' : i.s === 'missing' ? 'missing' : i.s === 'warn' ? 'check' : 'optional'}</span></li>`).join('');
-
-      const report = state.status === 'ready' ? state.report : null;
-      const groupTitle = {};
-      TS.categories.groups().forEach(g => { groupTitle[g.id] = g.title; });
-      let lastGroup = null;
-      ref('categoryStatus').innerHTML = TS.categories.list().map(c => {
-        const heading = c.group !== lastGroup ? `<li class="ts-cat-group">${esc(groupTitle[c.group] || '')}</li>` : '';
-        lastGroup = c.group;
-        let key = 'pending';
-        if (report) key = report.categories.find(r => r.id === c.id).result.status;
-        const st = TS.report.status(key);
-        return `${heading}<li><button type="button" data-cat="${c.id}">
-          <span class="ts-cat-icon ts-tone-${c.tone}" aria-hidden="true">${esc(c.icon)}</span>
-          <span class="ts-cat-text"><strong>${esc(c.title)}</strong><small>${esc(c.summary)}</small></span>
-          <span class="ts-chip ts-chip--${st.tone}">${esc(st.label)}</span>
-        </button></li>`;
-      }).join('');
-
-      const hint = ref('generateHint');
-      const missing = ['lat', 'lon', 'use'].filter(k => site.errors[k]).map(k => FIELD_NAMES[k].toLowerCase());
-      if (state.status === 'loading') hint.textContent = 'Generating…';
-      else if (missing.length) hint.textContent = `Still needed: ${missing.join(', ')}.`;
-      else if (map.isSketching()) hint.textContent = 'Finish or cancel the boundary sketch first.';
-      else hint.textContent = provider.isLive ? 'Ready. Usually takes 10–60 seconds while public data loads.' : 'Ready. Takes a few seconds; category content is illustrative in demo mode.';
-      ref('generateLabel').textContent = state.report ? 'Regenerate report' : 'Generate screening report';
-    }
-
-    function renderStepper() {
-      const site = state.site;
-      const locDone = !site.errors.lat && !site.errors.lon && !site.errors.use && !site.errors.area;
-      const reportDone = state.status === 'ready' && !isStale();
-      const done = { location: locDone, boundary: !!state.boundary && !state.boundary.isSample, review: locDone, report: reportDone };
-      const order = ['location', 'review', 'report'];
-      const current = order.find(k => !done[k]);
-      root.querySelectorAll('[data-step]').forEach(li => {
-        const k = li.dataset.step;
-        li.classList.toggle('is-done', !!done[k]);
-        li.classList.toggle('is-current', k === current);
-        const a = li.querySelector('a');
-        if (k === current) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current');
+    /* ---------- context layers from the analysis ---------- */
+    const KIND = { health: '#ff6b6b', education: '#ffb84d', emergency: '#5aa9ff', everyday: '#9be564' };
+    function drawContext(c) {
+      ['roads', 'amenities', 'incidents'].forEach(id => overlayLayers[id].clearLayers());
+      if (!c) return;
+      (c.lines || []).forEach(l => L.polyline(l.coords, l.kind === 'water'
+        ? { pane: 'ts-context', color: '#4fc3f7', weight: 3, opacity: 0.9 }
+        : { pane: 'ts-context', color: l.major ? '#ffd166' : '#ffffff', weight: l.major ? 3.5 : 2, opacity: 0.7 })
+        .bindTooltip(esc(l.name || (l.kind === 'water' ? 'Waterway' : 'Road')), { sticky: true }).addTo(overlayLayers.roads));
+      (c.areas || []).forEach(a => L.polygon(a.ring, { pane: 'ts-context', color: '#7fd17a', weight: 1.5, fillOpacity: 0.25 }).bindTooltip(esc(a.label || 'Open space'), { sticky: true }).addTo(overlayLayers.amenities));
+      (c.points || []).forEach(p => {
+        if (p.kind === 'incident') {
+          L.circleMarker(p.coord, { pane: 'ts-context', radius: 5, color: '#fff', weight: 1.5, fillColor: '#e5484d', fillOpacity: 0.95 }).bindPopup(`<strong>${esc(p.title)}</strong><br>${esc(p.detail)}`).addTo(overlayLayers.incidents);
+        } else {
+          L.circleMarker(p.coord, { pane: 'ts-context', radius: p.label ? 6 : 4, color: '#111', weight: 1, fillColor: KIND[p.kind] || '#ccc', fillOpacity: 1 })
+            .bindTooltip(esc([p.type, p.name].filter(Boolean).join(': ')), { direction: 'top' }).addTo(overlayLayers.amenities);
+        }
       });
     }
 
-    /* ---------- report states ---------- */
-    function reportKey() {
-      const s = state.site;
-      return JSON.stringify([s.name, s.lat, s.lon, s.use, s.area, state.boundary && state.boundary.vertices]);
-    }
-    const isStale = () => !!state.report && state.reportKey !== reportKey();
-
-    function setExportEnabled(on) {
-      ['print', 'download-txt', 'download-json', 'copy-txt'].forEach(a => { const b = root.querySelector(`[data-action="${a}"]`); if (b) b.disabled = !on; });
-    }
-
-    function renderReport() {
-      const view = ref('reportView');
-      view.setAttribute('aria-busy', state.status === 'loading' ? 'true' : 'false');
-      ref('stale').hidden = !(state.status === 'ready' && isStale());
-      setExportEnabled(state.status === 'ready');
-
-      if (state.status === 'idle') {
-        view.innerHTML = `
-          <div class="ts-empty">
-            <span class="ts-empty-mark" aria-hidden="true">▤</span>
-            <div><strong>Your screening report will appear here</strong>
-            <p>Complete step 1, optionally add a boundary, then generate. The report lists what to check for each category, where evidence would come from, how reliable it is, and the questions to ask next.</p></div>
-            <button type="button" class="ts-btn ts-btn--primary" data-action="generate">Generate report</button>
-          </div>`;
-      } else if (state.status === 'loading') {
-        const steps = provider.steps || ['Working'];
-        const cur = state.progress ? state.progress.step : 0;
-        view.innerHTML = `
-          <div class="ts-loading">
-            <div class="ts-spinner" aria-hidden="true"></div>
-            <div><strong>Preparing your screening…</strong>
-              <ol class="ts-progress">${steps.map((s, i) => `<li class="${i < cur ? 'is-done' : i === cur ? 'is-current' : ''}">${esc(s)}</li>`).join('')}</ol>
-              ${state.progress && state.progress.note ? `<p class="ts-progress-note">${esc(state.progress.note)}</p>` : ''}
-            </div>
-          </div>
-          <div class="ts-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>`;
-      } else if (state.status === 'error') {
-        view.innerHTML = `
-          <div class="ts-alert ts-alert--error ts-error-state" role="alert">
-            <div><strong>The report couldn’t be generated</strong>
-            <p>${esc(state.error && state.error.message ? state.error.message : 'Something went wrong.')}</p>
-            <p>Your inputs and boundary are still here. Try again, and if it keeps failing, check your connection.</p></div>
-            <button type="button" class="ts-btn ts-btn--primary" data-action="generate">Try again</button>
-          </div>`;
-      } else if (state.status === 'ready') {
-        view.innerHTML = TS.report.renderHTML(state.report, { uid, stale: isStale() });
-      }
-    }
-
-    /* ---------- main update ---------- */
-    function update() {
-      const site = readSite();
-      state.site = site;
-      renderFieldErrors(site);
-      if (!ref('errorSummary').hidden) renderErrorSummary(site);
-      renderLocationNotes(site);
-      if (site.locationOk) {
-        map.setSite(site.lat, site.lon);
-        if (state.boundary && state.boundary.isSample) {
-          state.boundary.vertices = TS.geo.sampleOutline(site.lat, site.lon);
-          map.setBoundary(state.boundary);
-        }
-        ref('mapCoords').textContent = TS.geo.formatPoint(site.lat, site.lon);
-        if (state.contextKey && state.contextKey !== `${site.lat},${site.lon}`) { map.setContext(null); state.contextKey = null; }
-      } else {
-        map.setSite(null);
-        ref('mapCoords').textContent = 'No valid coordinates yet';
-      }
-      ref('mapTitle').textContent = site.displayName;
-      renderBoundary();
-      renderReadiness();
-      renderStepper();
-      if (state.status === 'ready') ref('stale').hidden = !isStale();
-    }
-
-    /* ---------- generate ---------- */
-    async function generate() {
-      state.submitted = true;
-      const site = readSite();
-      state.site = site;
-      renderFieldErrors(site);
-      if (Object.keys(site.errors).length) {
-        renderErrorSummary(site, { focus: true });
-        renderReadiness();
-        return;
-      }
-      renderErrorSummary(site);
-      if (map.isSketching()) {
-        toast('Finish or cancel the boundary sketch before generating the report.');
-        ref('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-
+    /* ---------- analysis ---------- */
+    async function analyze() {
+      if (!state.site || state.busy) return;
       const seq = ++state.seq;
-      state.status = 'loading';
-      state.progress = null;
-      state.error = null;
-      root.querySelectorAll('[data-action="generate"]').forEach(b => { b.disabled = true; });
-      renderReport();
-      renderReadiness();
-      root.querySelector(`#${uid}-step-report`).scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-      const boundary = state.boundary;
+      state.busy = true; state.collapsed = false; updateControls();
+      const panel = ref('panel');
+      panel.hidden = false; panel.classList.remove('is-stale', 'is-collapsed');
+      const site = { lat: state.site[0], lon: state.site[1] };
+      TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: 0 });
       try {
-        const result = await provider.screen({
-          site: { lat: site.lat, lon: site.lon, use: site.use, area: site.area },
-          boundary: boundary ? { vertices: boundary.vertices.map(v => v.slice()), isSample: !!boundary.isSample } : null,
-          onProgress: p => { if (seq === state.seq) { state.progress = p; renderReport(); } },
-          options: { simulateFailure: failNext }
-        });
+        const [result] = await Promise.all([
+          provider.screen({
+            site, boundary: state.outline ? { vertices: state.outline, isSample: false } : null,
+            onProgress: p => { if (seq === state.seq) TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: p.step, note: p.note }); }
+          }),
+          state.label ? Promise.resolve() : reverseGeocode(site).then(l => { if (seq === state.seq) state.label = l; })
+        ]);
         if (seq !== state.seq) return;
-        state.report = TS.report.build({ site, boundary, providerResult: result });
-        map.setContext(result.context || null);
-        state.contextKey = result.context ? `${site.lat},${site.lon}` : null;
-        state.reportKey = reportKey();
-        state.status = 'ready';
-        renderReport();
-        toast('Report ready. Review it below, then print or download.');
-        if (typeof options.onReport === 'function') {
-          try { options.onReport(state.report); } catch (e) { console.error('TerraScope onReport handler failed', e); }
-        }
+        state.result = result;
+        state.assessment = TS.suitability.assess(result.profile);
+        state.selectedUse = (state.assessment.recommendation.ids[0]) || 'residential';
+        drawContext(result.context);
+        renderPanel();
       } catch (err) {
         if (seq !== state.seq) return;
-        state.status = 'error';
-        state.error = err;
-        renderReport();
+        TS.dashboard.error(panel, err && err.message ? err.message : 'Something went wrong.');
       } finally {
-        failNext = false;
-        if (seq === state.seq) {
-          root.querySelectorAll('[data-action="generate"]').forEach(b => { b.disabled = false; });
-          renderReadiness();
-          renderStepper();
-        }
+        if (seq === state.seq) { state.busy = false; updateControls(); }
       }
     }
-
-    /* ---------- export ---------- */
-    function fileBase() {
-      const d = new Date(state.report.generatedAt);
-      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      return `${TS.util.slugify(state.report.site.name)}-terrascope-${state.report.mode === 'demo' ? 'demo-' : ''}${stamp}`;
+    async function reverseGeocode({ lat, lon }) {
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=en&lat=${lat}&lon=${lon}`);
+        const j = await r.json();
+        const a = j.address || {};
+        return [a.suburb || a.village || a.town || a.city_district || a.neighbourhood, a.city || a.municipality || a.county].filter(Boolean).slice(0, 2).join(', ');
+      } catch (e) { return ''; }
     }
-    function exportGuard() {
-      if (state.status !== 'ready') { toast('Generate a report first.'); return false; }
-      if (isStale()) toast('Note: inputs changed after this report was generated.');
-      return true;
+    function renderPanel() {
+      TS.dashboard.render(ref('panel'), {
+        site: { lat: state.site[0], lon: state.site[1] }, label: state.label, outline: state.outline,
+        assessment: state.assessment, result: state.result, selectedUse: state.selectedUse, collapsed: state.collapsed
+      });
     }
-
-    function onBeforePrint() {
-      if (state.status === 'ready') {
-        document.documentElement.classList.add('ts-print-mode');
-        root.classList.add('ts-print-target');
-      }
-    }
-    function onAfterPrint() {
-      document.documentElement.classList.remove('ts-print-mode');
-      root.classList.remove('ts-print-target');
-    }
-    window.addEventListener('beforeprint', onBeforePrint);
-    window.addEventListener('afterprint', onAfterPrint);
 
     /* ---------- events ---------- */
-    function fill(values) {
-      field('name').value = values.name || '';
-      field('lat').value = values.lat || '';
-      field('lon').value = values.lon || '';
-      field('use').value = values.use || '';
-      field('area').value = values.area || '';
-      field('areaUnit').value = values.areaUnit || 'ropani';
-    }
-
-    function selectTab(name, focus) {
-      root.querySelectorAll('[role="tab"]').forEach(t => {
-        const on = t.dataset.tab === name;
-        t.setAttribute('aria-selected', String(on));
-        t.tabIndex = on ? 0 : -1;
-        if (on && focus) t.focus();
-      });
-      root.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
-    }
-
-    root.addEventListener('input', evt => {
-      const key = evt.target.dataset && evt.target.dataset.field;
-      if (!key) return;
-      update();
-    });
-    root.addEventListener('change', evt => {
-      const key = evt.target.dataset && evt.target.dataset.field;
-      if (key) { state.touched[key] = true; update(); }
-    });
-    root.addEventListener('focusout', evt => {
-      const key = evt.target.dataset && evt.target.dataset.field;
-      if (key && evt.target.value.trim() !== '') { state.touched[key] = true; update(); }
-    });
-
-    /* Paste "lat, lon" into either coordinate box to fill both. */
-    ['lat', 'lon'].forEach(key => field(key).addEventListener('paste', evt => {
-      const text = (evt.clipboardData || window.clipboardData).getData('text');
-      const pair = TS.geo.splitPair(text);
-      if (!pair) return;
-      evt.preventDefault();
-      field('lat').value = String(pair[0]);
-      field('lon').value = String(pair[1]);
-      state.touched.lat = state.touched.lon = true;
-      update();
-      toast('Filled latitude and longitude from the pasted pair.');
-    }));
-
-    ref('form').addEventListener('submit', evt => { evt.preventDefault(); generate(); });
-
-    ref('fileInput').addEventListener('change', evt => {
-      const file = evt.target.files && evt.target.files[0];
-      if (!file) return;
-      const errEl = ref('fileError');
-      if (file.size > 2 * 1024 * 1024) { errEl.textContent = 'That file is larger than 2 MB. Export only the plot polygon and try again.'; evt.target.value = ''; return; }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || '').trim();
-        if (text[0] !== '{') { errEl.textContent = 'This file doesn’t look like GeoJSON. It should start with “{”.'; return; }
-        applyBoundaryText(text, 'file', 'fileError', { fileName: file.name });
-        evt.target.value = '';
-      };
-      reader.onerror = () => { errEl.textContent = 'The file could not be read.'; };
-      reader.readAsText(file);
-    });
-
-    root.querySelector('[role="tablist"]').addEventListener('keydown', evt => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(evt.key)) return;
-      const tabs = [...root.querySelectorAll('[role="tab"]')];
-      const i = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
-      let n = evt.key === 'ArrowRight' ? i + 1 : evt.key === 'ArrowLeft' ? i - 1 : evt.key === 'Home' ? 0 : tabs.length - 1;
-      n = (n + tabs.length) % tabs.length;
-      evt.preventDefault();
-      selectTab(tabs[n].dataset.tab, true);
-    });
-
-    root.addEventListener('click', async evt => {
-      const tab = evt.target.closest('[role="tab"]');
-      if (tab) { selectTab(tab.dataset.tab); return; }
-
-      const focusLink = evt.target.closest('[data-focus]');
-      if (focusLink) { evt.preventDefault(); field(focusLink.dataset.focus).focus(); return; }
-
-      const catBtn = evt.target.closest('[data-cat]');
-      if (catBtn) {
-        const card = root.querySelector(`#${uid}-cat-${catBtn.dataset.cat}`);
-        if (card && state.status === 'ready') card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        else toast('Generate the report to see this section.');
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-action],[data-basemap],[data-use]');
+      if (!b) { if (!e.target.closest('.ts-layers,[data-action="layers"]')) closeLayers(); return; }
+      if (b.dataset.basemap) {
+        map.removeLayer(basemaps[currentBase]); currentBase = b.dataset.basemap; basemaps[currentBase].addTo(map);
+        root.querySelectorAll('[data-basemap]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
         return;
       }
-
-      const btn = evt.target.closest('[data-action]');
-      if (!btn || btn.disabled) return;
-      const site = state.site;
-      switch (btn.dataset.action) {
-        case 'generate': generate(); break;
-        case 'example':
-          fill(EXAMPLE);
-          state.touched = {};
-          update();
-          toast('Example site filled in. Its report content will still be illustrative.');
+      if (b.dataset.use) { state.selectedUse = b.dataset.use; renderPanel(); return; }
+      switch (b.dataset.action) {
+        case 'analyze': analyze(); break;
+        case 'layers': { const l = ref('layers'); l.hidden = !l.hidden; b.setAttribute('aria-expanded', String(!l.hidden)); break; }
+        case 'zoom-in': map.zoomIn(); break;
+        case 'zoom-out': map.zoomOut(); break;
+        case 'locate':
+          if (!navigator.geolocation) { toast('Location is not available in this browser.'); break; }
+          toast('Finding your location…');
+          navigator.geolocation.getCurrentPosition(p => setSite(p.coords.latitude, p.coords.longitude, { label: 'Your location' }),
+            () => toast('Location permission was denied or unavailable.'), { enableHighAccuracy: true, timeout: 15000 });
           break;
-        case 'reset':
-          fill({});
-          state.touched = {}; state.submitted = false;
-          map.cancelSketch();
-          setBoundary(null);
-          renderErrorSummary(readSite());
-          field('name').focus();
+        case 'draw':
+          closeLayers();
+          if (state.sketch) { state.sketch = null; renderSketch(); break; }
+          if (map.getZoom() < 15) toast('Zoom in close to trace the parcel accurately.');
+          state.sketch = []; renderSketch();
           break;
-        case 'swap': {
-          const a = field('lat').value; field('lat').value = field('lon').value; field('lon').value = a;
-          update(); toast('Latitude and longitude swapped.');
+        case 'undo': if (state.sketch) { state.sketch.pop(); renderSketch(); } break;
+        case 'cancel-draw': state.sketch = null; renderSketch(); break;
+        case 'finish-draw': finishSketch(); break;
+        case 'collapse': state.collapsed = !state.collapsed; ref('panel').classList.toggle('is-collapsed', state.collapsed); break;
+        case 'close-panel': ref('panel').hidden = true; break;
+        case 'clear-outline': setOutline(null); toast('Parcel removed.'); break;
+        case 'report':
+          TS.reportDoc.download({ site: { lat: state.site[0], lon: state.site[1] }, label: state.label, outline: state.outline, result: state.result, assessment: state.assessment });
           break;
-        }
-        case 'apply-paste': applyBoundaryText(ref('pasteInput').value, 'pasted', 'pasteError'); break;
-        case 'start-sketch':
-          if (!site.locationOk) { toast('Enter a valid latitude and longitude first.'); field(site.errors.lat ? 'lat' : 'lon').focus(); break; }
-          if (state.boundary) { setBoundary(null); toast('Previous outline removed. Sketch the new one on the map.'); }
-          map.startSketch();
-          ref('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          renderBoundary(); renderReadiness();
-          break;
-        case 'use-sample':
-          if (!site.locationOk) { toast('Enter a valid latitude and longitude first.'); break; }
-          map.cancelSketch();
-          setBoundary({ vertices: TS.geo.sampleOutline(site.lat, site.lon), source: 'sample', isSample: true, notes: ['Fictional outline for demonstration. It is not your parcel.'] });
-          toast('Sample outline added. It is fictional and labelled as such.');
-          break;
-        case 'remove-boundary': setBoundary(null); toast('Outline removed.'); break;
-        case 'fit-map': map.fit(); ref('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
-        case 'copy-coords': {
-          if (!site.locationOk) { toast('Enter valid coordinates first.'); break; }
-          const value = `${site.lat}, ${site.lon}`;
-          try { await navigator.clipboard.writeText(value); toast('Coordinates copied.'); } catch (e) { toast(`Copy this: ${value}`); }
-          break;
-        }
-        case 'print':
-          if (!exportGuard()) break;
-          onBeforePrint(); window.print();
-          break;
-        case 'download-txt':
-          if (!exportGuard()) break;
-          TS.util.downloadFile(`${fileBase()}.txt`, TS.report.renderText(state.report), 'text/plain;charset=utf-8');
-          toast('Text report downloaded.');
-          break;
-        case 'copy-txt': {
-          if (!exportGuard()) break;
-          const text = TS.report.renderText(state.report);
-          try { await navigator.clipboard.writeText(text); toast('Report copied as plain text.'); }
-          catch (e) {
-            const ta = document.createElement('textarea');
-            ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
-            document.body.appendChild(ta); ta.select();
-            let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-            ta.remove();
-            toast(ok ? 'Report copied as plain text.' : 'Copying is blocked here. Use the download option instead.');
-          }
-          break;
-        }
-        case 'download-json':
-          if (!exportGuard()) break;
-          TS.util.downloadFile(`${fileBase()}.json`, JSON.stringify(state.report, null, 2), 'application/json');
-          toast('JSON report downloaded.');
+        case 'new-site':
+          ref('panel').hidden = true; state.assessment = null; state.result = null; setOutline(null); drawContext(null);
+          map.removeLayer(pin); state.site = null; updateControls(); ref('q').focus();
           break;
         default: break;
       }
     });
+    function closeLayers() { ref('layers').hidden = true; root.querySelector('[data-action="layers"]').setAttribute('aria-expanded', 'false'); }
 
-    /* ---------- init ---------- */
-    if (options.initialSite) fill(options.initialSite);
-    update();
-    renderReport();
+    root.addEventListener('change', e => {
+      const id = e.target.dataset && e.target.dataset.overlay; if (!id) return;
+      const layer = overlayLayers[id];
+      if (e.target.checked) layer.addTo(map); else map.removeLayer(layer);
+      const o = cfg.overlays.find(x => x.id === id);
+      if (o.legend) {
+        const lg = ref('legend');
+        lg.hidden = !e.target.checked;
+        lg.innerHTML = `<p>${esc(o.label)}</p>${o.legend.map(([t, c]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}`;
+      }
+    });
+    root.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { if (state.sketch) { state.sketch = null; renderSketch(); } else closeLayers(); }
+    });
+    if ('ResizeObserver' in window) new ResizeObserver(() => map.invalidateSize()).observe(root);
 
-    return {
-      getReport: () => state.report,
-      getState: () => ({ site: state.site, boundary: state.boundary, status: state.status }),
-      generate
-    };
+    /* ---------- optional ?lat=&lon= deep link ---------- */
+    const qp = new URLSearchParams(location.search);
+    if (qp.has('lat') && qp.has('lon')) setSite(+qp.get('lat'), +qp.get('lon'));
+    updateControls();
+    return { map, analyze, getState: () => state };
   };
 })(window.TerraScope = window.TerraScope || {});

@@ -377,10 +377,99 @@
     };
   }
 
+  /* ---------------------------------------------------------------------------
+     Site profile: the raw measurements the suitability model scores. Every field is
+     null when its source failed or has no data, so missing data is never read as safe.
+     --------------------------------------------------------------------------- */
+  function buildProfile({ site, outline, terrain, dem, osm, measure, settled, method }) {
+    const ok = k => settled[k].status === 'fulfilled';
+    const val = k => (ok(k) ? settled[k].value : null);
+    const P = {
+      site: { lat: site[0], lon: site[1] },
+      areaM2: outline ? TS.geo.polygonMetrics(outline).area : null,
+      sources: Object.fromEntries(Object.keys(settled).map(k => [k, ok(k) ? 'ok' : (settled[k].reason && settled[k].reason.message) || 'failed']))
+    };
+
+    P.terrain = terrain ? {
+      elevation: terrain.siteElevation, slopeMedian: terrain.slope.median, slopeP90: terrain.slope.p90,
+      relief: terrain.relief, relativeM: terrain.context.relativeM, relativeLabel: terrain.context.relativeClass.label,
+      smallArea: terrain.sourceCells < method.terrain.smallPlotCells
+    } : null;
+
+    const ls = val('landslide');
+    if (ls && ls.length && ls.every(e => e.status === 'error')) P.sources.landslide = `Map could not be read: ${ls[0].error}`;
+    if (ls) {
+      const get = id => { const e = ls.find(x => x.map.id === id); return e && e.status === 'ok' && e.result.classIndex >= 0 ? e.result : null; };
+      const rain = get('meteor-rain'), quake = get('meteor-eq');
+      P.landslide = (rain || quake) ? {
+        rain: rain ? rain.classIndex : null, quake: quake ? quake.classIndex : null,
+        rainNearby: rain ? rain.highestIndex : null, quakeNearby: quake ? quake.highestIndex : null,
+        classes: method.landslide.maps.find(m => m.id === 'meteor-rain').classes.map(c => c.label),
+        value: rain ? rain.value : null
+      } : null;
+    } else P.landslide = null;
+
+    if (osm) {
+      const water = {};
+      method.waterways.kinds.forEach(kind => {
+        const list = osm.waterways.filter(w => w.kind === kind.id);
+        const n = list.length ? measure.nearest(list) : null;
+        let height = null;
+        if (n && dem && terrain) { const we = dem.elevationAt(...n.point); if (Number.isFinite(we)) height = terrain.siteElevation - we; }
+        water[kind.id] = n ? { d: n.distance, height, name: n.feature.name, direction: n.direction } : null;
+      });
+      P.water = { ...water, searchedM: osm.searched.waterways };
+      const major = osm.roads.filter(r => /^(motorway|trunk|primary|secondary|tertiary)/.test(r.highway));
+      const nr = osm.roads.length ? measure.nearest(osm.roads) : null, nm = major.length ? measure.nearest(major) : null;
+      P.roads = {
+        nearest: nr ? { d: nr.distance, cls: nr.feature.highway, surface: nr.feature.tags.surface || null, name: nr.feature.name } : null,
+        major: nm ? { d: nm.distance, cls: nm.feature.highway, name: nm.feature.name } : null,
+        searchedM: osm.searched.roads
+      };
+      P.facilities = {};
+      osm.items.forEach(item => {
+        const list = osm.facilities[item.id] || [];
+        const n = list.length ? measure.nearest(list, { fromOutline: false }) : null;
+        const within2km = list.filter(f => measure.toPoint(f.coord, false).distance <= 2000).length;
+        P.facilities[item.id] = { d: n ? n.distance : null, name: n ? n.feature.name : null, count2km: within2km, searchedM: osm.searched[item.id] };
+      });
+      const os = osm.openSpaces.map(o => ({ area: o.area, d: measure.toArea(o.ring).distance })).sort((a, b) => a.d - b.d);
+      P.openSpace = { nearest: os[0] || null, nearestLarge: os.find(o => o.area >= method.openSpace.largeAreaM2) || null, searchedM: osm.searched.openSpaces };
+    } else { P.water = null; P.roads = null; P.facilities = null; P.openSpace = null; }
+
+    const inc = val('incidents');
+    if (inc) {
+      const by = {};
+      inc.incidents.forEach(i => {
+        const b = (by[i.hazard] = by[i.hazard] || { n: 0, precise1km: 0, nearestPrecise: null, latest: null });
+        b.n++;
+        if (!i.approximate && i.distance <= 1000) b.precise1km++;
+        if (!i.approximate && (b.nearestPrecise == null || i.distance < b.nearestPrecise)) b.nearestPrecise = i.distance;
+        if (!b.latest || i.date > b.latest) b.latest = i.date;
+      });
+      P.incidents = { radiusM: method.incidents.radiusM, byHazard: by, total: inc.incidents.length, deaths: inc.incidents.reduce((s, i) => s + i.deaths, 0) };
+    } else P.incidents = null;
+
+    const narc = val('narc'), sg = val('soilgrids');
+    P.soil = {
+      narc: narc && narc.covered ? { ph: parseFloat(narc.ph.value), phRating: narc.ph.rating, omRating: narc.organicMatter.rating, texture: narc.texture, parent: narc.parent } : null,
+      cropland: narc ? !!narc.covered : null,
+      sg: sg && sg.covered ? {
+        textureTop: sg.textureAt('0-5cm'), textureSub: sg.textureAt('60-100cm'),
+        ph: sg.values.phh2o['0-5cm'], soc: sg.values.soc['0-5cm'],
+        clayTop: sg.values.clay['0-5cm'], claySub: sg.values.clay['60-100cm'],
+        gravel: sg.values.cfvo['15-30cm'], bulk: sg.values.bdod['15-30cm'], distanceM: sg.distanceM
+      } : null,
+      sgMasked: sg ? (!sg.covered || sg.distanceM > 0) : null
+    };
+    P.landuse = val('landuse');
+    return P;
+  }
+
   TS.providers = TS.providers || {};
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
-    const steps = ['Checking site inputs', 'Loading elevation, landslide map, incident records and OpenStreetMap', 'Searching a wider area where nothing was found nearby', 'Calculating distances and terrain statistics', 'Assembling report'];
+    const steps = ['Locating the site', 'Loading terrain, hazard, soil and map data', 'Searching a wider area', 'Measuring distances and slopes', 'Scoring suitability'];
     const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD, NARC soil, SoilGrids';
     return {
       id: 'public', label, isLive: true, steps, method,
@@ -397,7 +486,7 @@
         }
         progress({ step: 1, total: steps.length, label: steps[1] });
         let pass2 = false;
-        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes] = await Promise.allSettled([
+        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes, luRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
@@ -409,7 +498,8 @@
           method.landslide ? TS.sources.landslide.screen(site[0], site[1], method.landslide) : Promise.reject(new Error('Not configured.')),
           method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.')),
           method.soil ? TS.sources.soil.fetchSoil(site[0], site[1], method.soil) : Promise.reject(new Error('Not configured.')),
-          method.soilgrids ? TS.sources.soilgrids.fetchSoilGrids(site[0], site[1], method.soilgrids) : Promise.reject(new Error('Not configured.'))
+          method.soilgrids ? TS.sources.soilgrids.fetchSoilGrids(site[0], site[1], method.soilgrids) : Promise.reject(new Error('Not configured.')),
+          TS.sources.overpass.fetchLandUse(site[0], site[1])
         ]);
         progress({ step: 3, total: steps.length, label: steps[3] });
 
@@ -445,9 +535,11 @@
         categories.soil = soilResult(soilRes, sgRes);
 
         progress({ step: 4, total: steps.length, label: steps[4] });
+        const settled = { dem: demRes, osm: osmRes, landslide: lsRes, incidents: incRes, narc: soilRes, soilgrids: sgRes, landuse: luRes };
         return {
           provider: { id: 'public', label, isLive: true, methodVersion: method.version, methodReviewedBy: method.reviewedBy },
           categories,
+          profile: buildProfile({ site, outline, terrain, dem, osm, measure, settled, method }),
           context: mapContext(osm, measure, inc, method)
         };
       }

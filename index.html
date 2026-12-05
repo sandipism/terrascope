@@ -2,63 +2,43 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f6f7f3" />
-  <meta name="description" content="TerraScope: a preliminary site-screening aid for land in Nepal." />
-  <title>TerraScope Site Screening</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1210" />
+  <meta name="description" content="TerraScope: what is this land in Nepal suitable for, and why? Map-based land suitability screening." />
+  <title>TerraScope · Land Suitability Explorer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./js/vendor/leaflet/leaflet.css?v=2026.12.03-5" />
-  <link rel="stylesheet" href="./css/terrascope.css?v=2026.12.03-5" />
-  <style>
-    /* Host-page styles only. The feature itself is styled by css/terrascope.css. */
-    body { margin: 0; background: #f6f7f3; }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./js/vendor/leaflet/leaflet.css?v=2.0.0" />
+  <link rel="stylesheet" href="./css/terrascope.css?v=2.0.0" />
+  <style>html, body { margin: 0; height: 100%; background: #0d1210; }</style>
 </head>
 <body>
-  <!-- The feature mounts into this element. In a larger site, place it on any page. -->
   <div id="terrascope"></div>
-
-  <!-- Core (no dependencies, no build step). Order matters. -->
-  <script src="./js/core/util.js?v=2026.12.03-5"></script>
-  <script src="./js/core/units.js?v=2026.12.03-5"></script>
-  <script src="./js/core/geo.js?v=2026.12.03-5"></script>
-  <script src="./js/core/tiff.js?v=2026.12.03-5"></script>
-  <!-- Method (edit thresholds here), product content, data sources and providers. -->
-  <script src="./js/data/method.js?v=2026.12.03-5"></script>
-  <script src="./js/data/categories.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/terrain-tiles.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/overpass.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/landslide.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/bipad.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/soil.js?v=2026.12.03-5"></script>
-  <script src="./js/data/sources/soilgrids.js?v=2026.12.03-5"></script>
-  <script src="./js/data/analysis/terrain.js?v=2026.12.03-5"></script>
-  <script src="./js/data/analysis/proximity.js?v=2026.12.03-5"></script>
-  <script src="./js/data/public-provider.js?v=2026.12.03-5"></script>
-  <script src="./js/data/demo-provider.js?v=2026.12.03-5"></script>
-  <!-- Report building and rendering. -->
-  <script src="./js/report/report-model.js?v=2026.12.03-5"></script>
-  <script src="./js/report/report-render.js?v=2026.12.03-5"></script>
-  <!-- UI. Leaflet is bundled locally (BSD-2-Clause). -->
-  <script src="./js/vendor/leaflet/leaflet.js?v=2026.12.03-5"></script>
-  <script src="./js/ui/map-config.js?v=2026.12.03-5"></script>
-  <script src="./js/ui/templates.js?v=2026.12.03-5"></script>
-  <script src="./js/ui/map-view.js?v=2026.12.03-5"></script>
-  <script src="./js/ui/leaflet-map-view.js?v=2026.12.03-5"></script>
-  <script src="./js/ui/app.js?v=2026.12.03-5"></script>
-  <script>
-    // Live public data by default. Add ?demo to use illustrative sample content instead
-    // (works offline), and ?demo&demo-error to see the error state on the first attempt.
-    // Bump TERRASCOPE_VERSION (and the ?v= on every file above) with each release so browsers
-    // fetch the new files instead of a cached copy.
-    window.TERRASCOPE_VERSION = '2026.12.03-5';
-    const params = new URLSearchParams(location.search);
-    TerraScope.mount('#terrascope', {
-      provider: params.has('demo') ? TerraScope.providers.demo : TerraScope.providers.createPublicProvider(),
-      simulateFailure: params.has('demo-error')
-    });
-  </script>
+  <!-- Bump ?v= and TERRASCOPE_VERSION together on every release so browsers fetch new files. -->
+  <script>window.TERRASCOPE_VERSION = '2.0.0';</script>
+  <script src="./js/vendor/leaflet/leaflet.js?v=2.0.0"></script>
+  <script src="./js/core/util.js?v=2.0.0"></script>
+  <script src="./js/core/units.js?v=2.0.0"></script>
+  <script src="./js/core/geo.js?v=2.0.0"></script>
+  <script src="./js/core/tiff.js?v=2.0.0"></script>
+  <script src="./js/data/method.js?v=2.0.0"></script>
+  <script src="./js/data/categories.js?v=2.0.0"></script>
+  <script src="./js/data/sources/terrain-tiles.js?v=2.0.0"></script>
+  <script src="./js/data/sources/overpass.js?v=2.0.0"></script>
+  <script src="./js/data/sources/landslide.js?v=2.0.0"></script>
+  <script src="./js/data/sources/bipad.js?v=2.0.0"></script>
+  <script src="./js/data/sources/soil.js?v=2.0.0"></script>
+  <script src="./js/data/sources/soilgrids.js?v=2.0.0"></script>
+  <script src="./js/data/analysis/terrain.js?v=2.0.0"></script>
+  <script src="./js/data/analysis/proximity.js?v=2.0.0"></script>
+  <script src="./js/data/public-provider.js?v=2.0.0"></script>
+  <script src="./js/suitability/model.js?v=2.0.0"></script>
+  <script src="./js/suitability/engine.js?v=2.0.0"></script>
+  <script src="./js/ui/map-config.js?v=2.0.0"></script>
+  <script src="./js/ui/dashboard.js?v=2.0.0"></script>
+  <script src="./js/ui/report-doc.js?v=2.0.0"></script>
+  <script src="./js/ui/app.js?v=2.0.0"></script>
+  <script>TerraScope.mount('#terrascope');</script>
 </body>
 </html>

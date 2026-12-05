@@ -13,7 +13,7 @@
   'use strict';
 
   TS.method = {
-    version: '0.1-draft',
+    version: '2.0-draft',
     reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
 
     terrain: {
@@ -111,27 +111,6 @@
       surroundingsRadiusM: 500,
       relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url=', // needed for METEOR, whose server sends a duplicated CORS header
       maps: [
-        {
-          id: 'wrradc',
-          label: 'Rainfall-induced landslide susceptibility (WRRDC)',
-          shortLabel: 'WRRDC 2025',
-          // Set to your hosted copy once exported, e.g. './data/landslide-wrradc/{z}/{x}/{y}.png'
-          // (see the data-tools branch: https://github.com/sandipism/terrascope/tree/data-tools). Until then this map is shown as "not connected".
-          tiles: null,
-          maxZoom: 12,
-          classes: [
-            { label: 'Class 1 (lowest)', rgb: [0, 128, 0] },
-            { label: 'Class 2', rgb: [0, 255, 0] },
-            { label: 'Class 3', rgb: [255, 255, 0] },
-            { label: 'Class 4', rgb: [255, 165, 0] },
-            { label: 'Class 5 (highest)', rgb: [255, 0, 0] }
-          ],
-          citation: 'Pradhan, A. M. S., Ghimire, P., & Bishwas, N. (2025). From data to prediction: Landslide susceptibility map of Nepal. Water Resources Research and Development Centre.',
-          url: 'https://wrradc.users.earthengine.app/view/landsusnepal',
-          licence: 'Not stated by the publisher; confirm with WRRDC before publishing',
-          resolution: 'Not stated by the publisher',
-          attribution: 'Landslide susceptibility: Pradhan, Ghimire & Bishwas (2025), WRRDC'
-        },
         {
           id: 'meteor-rain',
           label: 'Rainfall-triggered landslide susceptibility (METEOR)',

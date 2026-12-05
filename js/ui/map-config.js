@@ -1,28 +1,34 @@
-/* TerraScope · basemaps and map overlays.
-   Google satellite is supported only through Google's official Map Tiles API with your own
-   API key (restricted to your domain). Loading Google's tile URLs directly is against
-   Google's terms, so the default satellite basemap is Esri World Imagery. */
+/* TerraScope · basemaps and map overlays (authorised providers only).
+   Google imagery is available only through Google's official Map Tiles API with your own key
+   (restricted to your domain); loading Google tile URLs directly breaches Google's terms. */
 (function (TS) {
   'use strict';
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
   TS.mapConfig = {
-    defaultBasemap: 'hybrid',
-    googleMapsKey: '', // e.g. 'AIza…' from Google Cloud (Map Tiles API enabled). Leave empty to hide the Google option.
-
-    basemaps: {
-      hybrid: {
-        label: 'Satellite with labels (Esri)',
-        layers: [
-          { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18 },
-          { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18 },
-          { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18 }
-        ],
-        attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community'
-      },
-      streets: {
-        label: 'Streets (OpenStreetMap)',
-        layers: [{ url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19 }],
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }
-    }
+    googleMapsKey: '',
+    view: { center: [28.25, 84.1], zoom: 7, siteZoom: 17 },
+    basemaps: [
+      { id: 'satellite', label: 'Satellite', layers: [
+        { url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, maxNativeZoom: 18 },
+        { url: `${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`, maxNativeZoom: 18 },
+        { url: `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, maxNativeZoom: 18 }
+      ], attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community' },
+      { id: 'streets', label: 'Streets', layers: [{ url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19 }],
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
+      { id: 'terrain', label: 'Terrain', layers: [{ url: `${ESRI}/World_Topo_Map/MapServer/tile/{z}/{y}/{x}`, maxNativeZoom: 18 }],
+        attribution: 'Topography © Esri and contributors' }
+    ],
+    overlays: [
+      { id: 'landslide', label: 'Landslide susceptibility', kind: 'tiles', opacity: 0.6, maxNativeZoom: 14,
+        url: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/rainfall-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
+        attribution: 'Landslide susceptibility: METEOR (ODbL)',
+        legend: [['Very low', '#cbcbcb'], ['Low', '#ffd43a'], ['Medium', '#fcaa8f'], ['High', '#bc9800'], ['Very high', '#a87075']] },
+      { id: 'hillshade', label: 'Terrain shading', kind: 'tiles', opacity: 0.45, maxNativeZoom: 16,
+        url: `${ESRI}/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}`, attribution: 'Hillshade © Esri' },
+      { id: 'roads', label: 'Roads & waterways', kind: 'context', needsAnalysis: true },
+      { id: 'amenities', label: 'Amenities & open space', kind: 'context', needsAnalysis: true },
+      { id: 'incidents', label: 'Recorded disasters', kind: 'context', needsAnalysis: true }
+    ],
+    unavailableOverlays: ['Flood hazard map: no reliable public flood map is available for Nepal-wide use']
   };
 })(window.TerraScope = window.TerraScope || {});

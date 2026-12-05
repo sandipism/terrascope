@@ -234,6 +234,30 @@
     }
   }
 
+  /* Land use and protected areas that contain the site point (OSM areas). Needs a server with
+     an area database; overpass.private.coffee is tried first because it has one. An empty
+     answer means "nothing mapped", not "no restriction". */
+  async function fetchLandUse(lat, lon, { endpoints, onStatus } = {}) {
+    const q = `[out:json][timeout:20];is_in(${lat.toFixed(6)},${lon.toFixed(6)})->.a;(`
+      + 'area.a["landuse"];area.a["boundary"~"^(protected_area|national_park)$"];area.a["leisure"="nature_reserve"];'
+      + 'area.a["natural"~"^(water|wetland|wood|glacier|scrub|grassland|bare_rock)$"];);out tags;';
+    const list = endpoints || ['https://overpass.private.coffee/api/interpreter'].concat(DEFAULT_ENDPOINTS.filter(e => !/private\.coffee/.test(e)));
+    const { json } = await runQuery(q, list, onStatus);
+    const els = (json.elements || []).map(e => e.tags || {});
+    const protectedArea = els.find(t => /^(protected_area|national_park)$/.test(t.boundary || '') || t.leisure === 'nature_reserve');
+    const lu = els.find(t => t.landuse);
+    const nat = els.find(t => t.natural);
+    return {
+      landuse: lu ? lu.landuse : null,
+      natural: nat ? nat.natural : null,
+      protectedArea: protectedArea ? {
+        name: protectedArea['name:en'] || protectedArea.int_name || protectedArea.name || 'Protected area',
+        kind: protectedArea.boundary || protectedArea.leisure, protectClass: protectedArea.protect_class || null
+      } : null,
+      mapped: els.length > 0
+    };
+  }
+
   TS.sources = TS.sources || {};
-  TS.sources.overpass = { mergeFilters, DEFAULT_ENDPOINT, DEFAULT_ENDPOINTS, fetchContext, buildQuery, buildQueries, parse, compileFilter, facilityItems };
+  TS.sources.overpass = { fetchLandUse, mergeFilters, DEFAULT_ENDPOINT, DEFAULT_ENDPOINTS, fetchContext, buildQuery, buildQueries, parse, compileFilter, facilityItems };
 })(window.TerraScope = window.TerraScope || {});
