@@ -178,6 +178,9 @@
 
 @media (prefers-reduced-motion: reduce) { .ts * { transition: none !important; animation: none !important; } }
 
+/* keep the Analyze button in the free map area when the dashboard is open */
+@media (min-width: 721px) { .ts.has-panel .ts-bottom { left: calc((100% - 460px) / 2); } }
+
 /* phones: dashboard becomes a bottom sheet */
 @media (max-width: 720px) {
   .ts-search { width: calc(100% - 78px); left: 10px; top: 10px; }

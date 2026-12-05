@@ -206,7 +206,7 @@
       const seq = ++state.seq;
       state.busy = true; state.collapsed = false; updateControls();
       const panel = ref('panel');
-      panel.hidden = false; panel.classList.remove('is-stale', 'is-collapsed');
+      panel.hidden = false; panel.classList.remove('is-stale', 'is-collapsed'); root.classList.add('has-panel');
       const site = { lat: state.site[0], lon: state.site[1] };
       TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: 0 });
       try {
@@ -276,13 +276,13 @@
         case 'cancel-draw': state.sketch = null; renderSketch(); break;
         case 'finish-draw': finishSketch(); break;
         case 'collapse': state.collapsed = !state.collapsed; ref('panel').classList.toggle('is-collapsed', state.collapsed); break;
-        case 'close-panel': ref('panel').hidden = true; break;
+        case 'close-panel': ref('panel').hidden = true; root.classList.remove('has-panel'); break;
         case 'clear-outline': setOutline(null); toast('Parcel removed.'); break;
         case 'report':
           TS.reportDoc.download({ site: { lat: state.site[0], lon: state.site[1] }, label: state.label, outline: state.outline, result: state.result, assessment: state.assessment });
           break;
         case 'new-site':
-          ref('panel').hidden = true; state.assessment = null; state.result = null; setOutline(null); drawContext(null);
+          ref('panel').hidden = true; root.classList.remove('has-panel'); state.assessment = null; state.result = null; setOutline(null); drawContext(null);
           map.removeLayer(pin); state.site = null; updateControls(); ref('q').focus();
           break;
         default: break;
