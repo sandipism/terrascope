@@ -140,6 +140,7 @@
       market: distanceInd('market', 'Market', fac('market'), m.curves.market, 'market'),
       pharmacy: distanceInd('pharmacy', 'Pharmacy', fac('pharmacy'), m.curves.pharmacy, 'pharmacy'),
       bank: distanceInd('bank', 'Bank', fac('bank'), m.curves.bank, 'bank'),
+      fire: distanceInd('fire', 'Fire station', fac('fire'), m.curves.fire, 'fire station'),
       centrality
     };
     const terrain = {
@@ -185,6 +186,9 @@
     if (P.landuse && P.landuse.protectedArea) caps.push({ cap: c.protectedArea[use], reason: `Inside ${P.landuse.protectedArea.name} (protected area): legal restrictions likely` });
     if (P.terrain && P.terrain.slopeMedian > c.steepSlope.thresholdDeg) caps.push({ cap: c.steepSlope[use], reason: `Very steep ground (typical slope ${P.terrain.slopeMedian.toFixed(0)}°)` });
     if (P.landuse && /^(water|glacier)$/.test(P.landuse.natural || '')) caps.push({ cap: c.waterBody, reason: `Site is mapped as ${P.landuse.natural}` });
+    if (use === 'industrial' && P.landuse && P.landuse.landuse === 'residential') {
+      caps.push({ cap: c.residentialForIndustry, reason: 'Mapped residential area: industrial use is likely restricted by zoning and nuisance rules' });
+    }
     if (use === 'agricultural') {
       const lu = P.landuse && P.landuse.landuse;
       const builtUpLu = /^(residential|commercial|retail|industrial)$/.test(lu || '');
@@ -264,7 +268,7 @@
       const top = ranked.filter(u => ranked[0].score - u.score <= 5 && u.score >= 40);
       recommendation = { ids: top.map(u => u.id), text: top.map(u => M().uses.find(x => x.id === u.id).long).join(' or ') };
     }
-    const conf = Math.round(Object.values(uses).reduce((s, u) => s + u.confidence, 0) / 3);
+    const conf = Math.round(Object.values(uses).reduce((s, u) => s + u.confidence, 0) / Object.keys(uses).length);
     return {
       modelVersion: M().version, uses, recommendation, shared,
       confidence: conf, confidenceLabel: M().confidence.find(k => conf >= k.min).label,

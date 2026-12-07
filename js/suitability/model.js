@@ -17,11 +17,12 @@
   const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // METEOR classes Very low … Very high
 
   TS.suitabilityModel = {
-    version: '2.0-draft',
+    version: '2.1-draft',
 
     uses: [
       { id: 'residential', label: 'Residential', long: 'Residential development' },
       { id: 'commercial', label: 'Commercial', long: 'Commercial development' },
+      { id: 'industrial', label: 'Industrial', long: 'Industrial use' },
       { id: 'agricultural', label: 'Agricultural', long: 'Agricultural use' }
     ],
 
@@ -39,6 +40,9 @@
     weights: {
       residential: { hazard: 35, access: 25, amenities: 20, terrain: 15, soilwater: 5 },
       commercial: { hazard: 30, access: 35, amenities: 20, terrain: 10, soilwater: 5 },
+      // Industrial: heavy plant and stored materials raise the consequence of hazards; freight
+      // needs main-road access; large flat platforms matter more than everyday amenities.
+      industrial: { hazard: 35, access: 30, amenities: 10, terrain: 20, soilwater: 5 },
       agricultural: { hazard: 25, access: 10, amenities: 5, terrain: 20, soilwater: 40 }
     },
     factorLabels: {
@@ -52,21 +56,25 @@
       access: {
         residential: { road: 0.6, majorRoad: 0.25, transit: 0.15 },
         commercial: { road: 0.4, majorRoad: 0.4, transit: 0.2 },
+        industrial: { road: 0.3, majorRoad: 0.6, transit: 0.1 },             // freight on main roads; workers' transport
         agricultural: { road: 0.6, majorRoad: 0.4 }
       },
       amenities: {
         residential: { school: 0.3, hospital: 0.2, health: 0.15, market: 0.2, pharmacy: 0.15 },
         commercial: { centrality: 0.5, market: 0.25, bank: 0.25 },
+        industrial: { fire: 0.45, hospital: 0.35, market: 0.2 },             // emergency response; supplies and workforce
         agricultural: { market: 0.7, health: 0.3 }
       },
       terrain: {
         residential: { slope: 0.6, landuse: 0.4 },
         commercial: { slope: 0.6, landuse: 0.4 },
+        industrial: { slope: 0.65, landuse: 0.35 },
         agricultural: { slope: 0.45, climate: 0.3, landuse: 0.25 }
       },
       soilwater: {
         residential: { foundationSoil: 1 },
         commercial: { foundationSoil: 1 },
+        industrial: { foundationSoil: 1 },
         agricultural: { ph: 0.25, texture: 0.2, organic: 0.15, gravel: 0.1, water: 0.3 }
       }
     },
@@ -96,12 +104,14 @@
       market: [[0, 100], [500, 100], [1500, 75], [3000, 45], [6000, 20], [8000, 10]],
       pharmacy: [[0, 100], [500, 100], [2000, 60], [5000, 25], [8000, 10]],
       bank: [[0, 100], [500, 100], [1500, 75], [3000, 45], [6000, 20], [8000, 10]],
+      fire: [[0, 100], [3000, 100], [8000, 70], [15000, 40], [30000, 10]],
       // Commercial centrality: mapped schools, banks, markets, clinics and pharmacies within 2 km.
       centrality: [[0, 10], [5, 40], [20, 70], [60, 90], [150, 100]],
       // Effective slope (°) = 0.6 × median + 0.4 × 90th percentile.
       slope: {
         residential: [[0, 100], [8, 100], [15, 80], [20, 60], [30, 25], [40, 8]],
         commercial: [[0, 100], [5, 100], [10, 75], [15, 50], [25, 20], [35, 5]],
+        industrial: [[0, 100], [3, 100], [6, 80], [10, 55], [15, 30], [25, 8]], // large level platforms
         agricultural: [[0, 100], [3, 100], [8, 90], [15, 70], [25, 45], [35, 20], [45, 5]]
       },
       // Climate proxy from elevation zones (m a.s.l.), Nepal's agro-ecological belts.
@@ -124,19 +134,21 @@
     landuse: {
       residential: { residential: 100, commercial: 80, retail: 80, farmland: 70, orchard: 65, meadow: 70, grass: 75, industrial: 45, construction: 85, forest: 20, wood: 20, scrub: 55, grassland: 65, quarry: 10, water: 0, wetland: 5, glacier: 0, bare_rock: 15, military: 0, cemetery: 0 },
       commercial: { commercial: 100, retail: 100, industrial: 80, residential: 70, construction: 85, farmland: 50, orchard: 45, meadow: 55, grass: 65, forest: 15, wood: 15, scrub: 45, grassland: 55, quarry: 15, water: 0, wetland: 5, glacier: 0, bare_rock: 15, military: 0, cemetery: 0 },
+      industrial: { industrial: 100, construction: 85, commercial: 70, retail: 60, quarry: 55, farmland: 45, orchard: 40, meadow: 50, grass: 55, grassland: 50, scrub: 45, bare_rock: 25, residential: 30, forest: 10, wood: 10, water: 0, wetland: 0, glacier: 0, military: 0, cemetery: 0 },
       agricultural: { farmland: 100, orchard: 100, meadow: 90, farmyard: 85, grass: 70, grassland: 70, scrub: 50, forest: 30, wood: 30, residential: 15, commercial: 5, retail: 5, industrial: 5, construction: 10, quarry: 0, water: 0, wetland: 25, glacier: 0, bare_rock: 0, military: 0, cemetery: 0 }
     },
 
     /* Constraints: caps that no amount of good access or amenities can lift. */
     constraints: {
-      hazardMargin: { residential: 20, commercial: 20, agricultural: 30 }, // score ≤ hazard safety + margin
+      hazardMargin: { residential: 20, commercial: 20, industrial: 15, agricultural: 30 }, // score ≤ hazard safety + margin
       missingHazardCap: 59,                                                  // no hazard data → at most "moderately suitable"
-      veryHighLandslide: { residential: 15, commercial: 15, agricultural: 30 },
+      veryHighLandslide: { residential: 15, commercial: 15, industrial: 10, agricultural: 30 },
       inChannel: 10,                                                         // site on/at a mapped channel and < 2 m above it
-      protectedArea: { residential: 10, commercial: 10, agricultural: 25 },
-      steepSlope: { thresholdDeg: 35, residential: 15, commercial: 15, agricultural: 25 },
+      protectedArea: { residential: 10, commercial: 10, industrial: 5, agricultural: 25 },
+      steepSlope: { thresholdDeg: 35, residential: 15, commercial: 15, industrial: 10, agricultural: 25 },
       waterBody: 5,
-      builtUpForAgriculture: 35                                              // mapped residential/commercial/industrial land
+      builtUpForAgriculture: 35,                                             // mapped residential/commercial/industrial land
+      residentialForIndustry: 45                                             // mapped residential area: zoning and nuisance conflicts
     },
 
     confidence: [{ min: 70, label: 'High' }, { min: 45, label: 'Medium' }, { min: 0, label: 'Low' }]

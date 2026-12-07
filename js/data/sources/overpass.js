@@ -12,7 +12,6 @@
     'https://overpass.private.coffee/api/interpreter'
   ];
   const DEFAULT_ENDPOINT = DEFAULT_ENDPOINTS[0];
-  const ATTEMPT_TIMEOUT_MS = 35000;
 
   /* Parses filters like ["amenity"="hospital"] or ["leisure"~"^(park|pitch)$"] into a predicate on tags. */
   function compileFilter(filter) {
@@ -37,7 +36,7 @@
      Small queries with a short time budget are far more likely to be accepted by a busy server. */
   function buildQueries(lat, lon, { roadsR, waterR, openR, facilities }, method) {
     const at = r => `(around:${Math.round(r)},${lat.toFixed(6)},${lon.toFixed(6)})`;
-    const head = '[out:json][timeout:25][maxsize:67108864];';
+    const head = '[out:json][timeout:18][maxsize:67108864];';
     const queries = [];
     const ways = [];
     if (roadsR) ways.push(`way${at(roadsR)}["highway"~"^(${method.roads.motorable.join('|')})$"];`);
@@ -77,20 +76,47 @@
 
   class AttemptError extends Error {}
 
+  /* Timing. A slow public server used to hold the whole analysis for up to 35 s per server and
+     two rounds per query. Now the next server is started in parallel ("hedged") if the current
+     one has not answered after HEDGE_MS, the first good answer wins and the others are
+     cancelled, and every query stops at an overall budget. */
+  const ATTEMPT_TIMEOUT_MS = 20000;
+  const HEDGE_MS = 5000;
+  const QUERY_BUDGET_MS = 40000;
+
+  /* Answers are kept for a while, so analysing the same site again (or a nearby re-run with the
+     same query) does not wait for the servers again. */
+  const CACHE_MS = 15 * 60 * 1000;
+  const cache = new Map();
+  function cached(query) {
+    const hit = cache.get(query);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+    if (hit) cache.delete(query);
+    return null;
+  }
+  function remember(query, value) {
+    cache.set(query, { at: Date.now(), value });
+    if (cache.size > 40) cache.delete(cache.keys().next().value);
+  }
+
   /* Servers that failed recently are tried last for a few minutes, so one outage
      doesn't slow down every query. */
   const recentFailures = new Map();
   const FAILURE_MEMORY_MS = 5 * 60 * 1000;
-  function orderEndpoints(endpoints) {
+  function orderEndpoints(endpoints, offset = 0) {
     const now = Date.now();
     const ok = [], failed = [];
     endpoints.forEach(e => ((now - (recentFailures.get(e) || 0)) < FAILURE_MEMORY_MS ? failed : ok).push(e));
-    return ok.concat(failed);
+    // Spread parallel queries across servers: query n starts on the n-th healthy server.
+    const k = ok.length ? offset % ok.length : 0;
+    return ok.slice(k).concat(ok.slice(0, k), failed);
   }
 
-  async function attempt(query, endpoint) {
+  async function attempt(query, endpoint, timeoutMs, outer) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const cancel = () => controller.abort();
+    if (outer) outer.addEventListener('abort', cancel);
     let response;
     try {
       response = await fetch(endpoint, {
@@ -99,43 +125,84 @@
         body: 'data=' + encodeURIComponent(query),
         signal: controller.signal
       });
+      if (response.status === 429) throw new AttemptError('busy (too many requests)');
+      if (!response.ok) throw new AttemptError(`error ${response.status}`);
+      let json;
+      try { json = await response.json(); } catch (e) {
+        if (controller.signal.aborted) throw new AttemptError(outer && outer.aborted ? 'cancelled' : 'timed out');
+        throw new AttemptError('returned an unreadable response');
+      }
+      if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark)) throw new AttemptError('too busy to finish the query');
+      return json;
     } catch (err) {
+      if (err instanceof AttemptError) throw err;
       // Overpass error responses (busy, overloaded) often lack CORS headers, so the browser
       // reports them as a network failure. Treat as "server unavailable", not "you are offline".
-      throw new AttemptError(err.name === 'AbortError' ? 'timed out' : 'unavailable or busy');
+      throw new AttemptError(err.name === 'AbortError' ? (outer && outer.aborted ? 'cancelled' : 'timed out') : 'unavailable or busy');
     } finally {
       clearTimeout(timer);
+      if (outer) outer.removeEventListener('abort', cancel);
     }
-    if (response.status === 429) throw new AttemptError('busy (too many requests)');
-    if (!response.ok) throw new AttemptError(`error ${response.status}`);
-    let json;
-    try { json = await response.json(); } catch (e) { throw new AttemptError('returned an unreadable response'); }
-    if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark)) throw new AttemptError('too busy to finish the query');
-    return json;
   }
 
-  /* Runs one query, trying each endpoint in turn until one succeeds. */
-  async function runQuery(query, endpoints, onStatus) {
+  const hostOf = endpoint => endpoint.replace(/^https?:\/\/([^/]+).*$/, '$1');
+
+  /* One hedged round: starts the first server, adds the next one every HEDGE_MS (or at once when
+     one fails), and resolves with the first success. Rejects with the list of failures. */
+  function race(query, order, deadline, onStatus, failures) {
+    return new Promise((resolve, reject) => {
+      const stop = new AbortController();
+      let next = 0, running = 0, done = false, hedgeTimer = null;
+      const finish = () => { done = true; clearTimeout(hedgeTimer); stop.abort(); };
+      const launch = () => {
+        if (done || next >= order.length) return;
+        const endpoint = order[next++];
+        const left = deadline - Date.now();
+        if (left < 1500) { if (!running) { finish(); reject(new Error('budget')); } return; }
+        running++;
+        attempt(query, endpoint, Math.min(ATTEMPT_TIMEOUT_MS, left), stop.signal).then(json => {
+          if (done) return;
+          recentFailures.delete(endpoint);
+          finish();
+          resolve({ json, endpoint });
+        }, err => {
+          running--;
+          if (done) return;
+          recentFailures.set(endpoint, Date.now());
+          failures.push(`${hostOf(endpoint)}: ${err.message}`);
+          if (onStatus) onStatus(`OpenStreetMap server ${hostOf(endpoint)} ${err.message}; trying another…`);
+          if (next < order.length) { clearTimeout(hedgeTimer); launch(); schedule(); }
+          else if (!running) { finish(); reject(new Error('all failed')); }
+        });
+      };
+      const schedule = () => {
+        clearTimeout(hedgeTimer);
+        if (next < order.length) hedgeTimer = setTimeout(() => { launch(); schedule(); }, HEDGE_MS);
+      };
+      launch();
+      schedule();
+    });
+  }
+
+  /* Runs one query against the servers (hedged), with one quick retry if time allows. */
+  async function runQuery(query, endpoints, onStatus, { offset = 0, budgetMs = QUERY_BUDGET_MS } = {}) {
+    const hit = cached(query);
+    if (hit) return hit;
+    const deadline = Date.now() + budgetMs;
     const failures = [];
     for (let round = 0; round < 2; round++) {
       if (round) {
-        if (onStatus) onStatus('All OpenStreetMap servers were busy; retrying in a few seconds…');
-        await new Promise(r => setTimeout(r, 5000));
+        if (deadline - Date.now() < 10000) break;
+        if (onStatus) onStatus('All OpenStreetMap servers were busy; retrying…');
+        await new Promise(r => setTimeout(r, 2000));
       }
-      for (const endpoint of orderEndpoints(endpoints)) {
-        try {
-          const json = await attempt(query, endpoint);
-          recentFailures.delete(endpoint);
-          return { json, endpoint };
-        } catch (err) {
-          recentFailures.set(endpoint, Date.now());
-          const host = endpoint.replace(/^https?:\/\/([^/]+).*$/, '$1');
-          failures.push(`${host}: ${err.message}`);
-          if (onStatus) onStatus(`OpenStreetMap server ${host} ${err.message}; trying another…`);
-        }
-      }
+      try {
+        const result = await race(query, orderEndpoints(endpoints, offset), deadline, onStatus, failures);
+        remember(query, result);
+        return result;
+      } catch (e) { /* next round */ }
     }
-    const e = new Error(`All OpenStreetMap servers were busy or unavailable (${failures.join('; ')}). This is common at peak times; try again in a few minutes.`);
+    const e = new Error(`All OpenStreetMap servers were busy or unavailable${failures.length ? ` (${failures.join('; ')})` : ''}. This is common at peak times; try again in a few minutes.`);
     e.userFacing = true;
     throw e;
   }
@@ -188,15 +255,16 @@
     const items = facilityItems(method);
     const list = endpoints || (endpoint ? [endpoint].concat(DEFAULT_ENDPOINTS.filter(e => e !== endpoint)) : DEFAULT_ENDPOINTS);
     const used = new Set();
-    async function run(queries) {
-      // Sequential on purpose: public servers allow only a couple of parallel requests per user.
+    async function run(queries, budgetMs = QUERY_BUDGET_MS) {
+      // In parallel, each query starting on a different server, so no server gets more than
+      // the couple of simultaneous requests public instances allow per user.
+      const results = await Promise.all(queries.map((q, i) => runQuery(q, list, onStatus, { offset: i, budgetMs })));
       const merged = { elements: [], osm3s: null };
-      for (const q of queries) {
-        const { json, endpoint: ep } = await runQuery(q, list, onStatus);
-        used.add(ep.replace(/^https?:\/\/([^/]+).*$/, '$1'));
+      results.forEach(({ json, endpoint: ep }) => {
+        used.add(hostOf(ep));
         merged.elements.push(...(json.elements || []));
         merged.osm3s = merged.osm3s || json.osm3s;
-      }
+      });
       return merged;
     }
     {
@@ -224,7 +292,7 @@
           waterR: needWater ? method.waterways.radii[1] : 0,
           openR: needOpen ? method.openSpace.radii[1] : 0,
           facilities: needItems.map(i => ({ ...i, radius: i.radii[1] }))
-        }, method)), method, items);
+        }, method), 25000), method, items);
         if (needRoads) { first.roads = second.roads; searched.roads = method.roads.radii[1]; }
         if (needWater) { first.waterways = second.waterways; searched.waterways = method.waterways.radii[1]; }
         if (needOpen) { first.openSpaces = second.openSpaces.filter(o => o.area >= minOpen); searched.openSpaces = method.openSpace.radii[1]; }
@@ -238,11 +306,11 @@
      an area database; overpass.private.coffee is tried first because it has one. An empty
      answer means "nothing mapped", not "no restriction". */
   async function fetchLandUse(lat, lon, { endpoints, onStatus } = {}) {
-    const q = `[out:json][timeout:20];is_in(${lat.toFixed(6)},${lon.toFixed(6)})->.a;(`
+    const q = `[out:json][timeout:15];is_in(${lat.toFixed(6)},${lon.toFixed(6)})->.a;(`
       + 'area.a["landuse"];area.a["boundary"~"^(protected_area|national_park)$"];area.a["leisure"="nature_reserve"];'
       + 'area.a["natural"~"^(water|wetland|wood|glacier|scrub|grassland|bare_rock)$"];);out tags;';
     const list = endpoints || ['https://overpass.private.coffee/api/interpreter'].concat(DEFAULT_ENDPOINTS.filter(e => !/private\.coffee/.test(e)));
-    const { json } = await runQuery(q, list, onStatus);
+    const { json } = await runQuery(q, list, onStatus, { budgetMs: 25000 });
     const els = (json.elements || []).map(e => e.tags || {});
     const protectedArea = els.find(t => /^(protected_area|national_park)$/.test(t.boundary || '') || t.leisure === 'nature_reserve');
     const lu = els.find(t => t.landuse);

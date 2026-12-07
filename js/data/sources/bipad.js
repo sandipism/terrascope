@@ -37,8 +37,21 @@
     return hazardCache;
   }
 
-  async function fetchIncidents(lat, lon, cfg, { timeoutMs = 60000 } = {}) {
+  /* Responses are kept per URL for the session, so re-analysing a site in the same districts is instant. */
+  const pageCache = new Map();
+  async function getPage(url, signal) {
+    if (pageCache.has(url)) return pageCache.get(url);
+    const json = await getJson(url, signal);
+    pageCache.set(url, json);
+    if (pageCache.size > 200) pageCache.delete(pageCache.keys().next().value);
+    return json;
+  }
+
+  /* softMs: stop requesting further (older) pages after this long and use what has arrived,
+     flagged as truncated. timeoutMs: hard stop for requests still running. */
+  async function fetchIncidents(lat, lon, cfg, { timeoutMs = cfg.timeoutMs || 25000, softMs = cfg.softTimeoutMs || 12000 } = {}) {
     const controller = new AbortController();
+    const started = Date.now();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const [ds, hz] = await Promise.all([districts(cfg.api, controller.signal), hazards(cfg.api, controller.signal)]);
@@ -51,7 +64,13 @@
       await Promise.all(near.map(async d => {
         let url = `${cfg.api}/incident/?format=json&limit=500&expand=loss&ordering=-incident_on&district=${d.id}&hazard=${cfg.hazards.join(',')}`;
         for (let page = 0; url && page < cfg.maxPagesPerDistrict; page++) {
-          const json = await getJson(url, controller.signal);
+          if (page > 0 && Date.now() - started > softMs) break;
+          let json;
+          try { json = await getPage(url, controller.signal); } catch (err) {
+            // A later page that times out keeps the newer records already received.
+            if (page > 0) break;
+            throw err;
+          }
           (json.results || []).forEach(x => all.push(x));
           url = json.next ? json.next.replace(/^http:/, 'https:') : null;
         }

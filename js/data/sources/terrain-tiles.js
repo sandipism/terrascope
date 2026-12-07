@@ -34,7 +34,7 @@
    * Loads every tile covering a circle of radiusM around [lat, lon] and returns
    * a sampler: elevationAt(lat, lon) with bilinear interpolation.
    */
-  async function loadDem(lat, lon, radiusM, { zoom = 14, url = DEFAULT_URL, timeoutMs = 30000 } = {}) {
+  async function loadDem(lat, lon, radiusM, { zoom = 14, url = DEFAULT_URL, timeoutMs = 20000 } = {}) {
     const corners = [
       TS.geo.fromLocal([lat, lon], -radiusM, radiusM),
       TS.geo.fromLocal([lat, lon], radiusM, -radiusM)

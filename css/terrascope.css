@@ -98,7 +98,7 @@
 .ts-panel.is-collapsed { bottom: auto; }
 .ts-panel.is-collapsed [data-action="collapse"] { transform: rotate(180deg); }
 
-.ts-scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 12px 10px; }
+.ts-scores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 12px 10px; }
 .ts-score { border: 1px solid transparent; background: rgba(255, 255, 255, .04); border-radius: 12px; padding: 8px 4px 9px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .ts-score[aria-selected="true"] { border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .09); }
 .ts-score strong { font-size: 13px; }
@@ -192,3 +192,10 @@
   .ts-panel:not([hidden]) ~ .ts-toast { top: 64px; }
 }
 .ts-panel.is-stale .ts-stale-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Four use scores side by side: shrink rings and labels on narrow phones. */
+@media (max-width: 420px) {
+  .ts-scores { gap: 4px; padding: 0 8px 8px; }
+  .ts-score .ts-ring { width: 52px; height: 52px; }
+  .ts-score strong { font-size: 11.5px; }
+  .ts-score small { font-size: 10px; }
+}

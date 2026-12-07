@@ -88,7 +88,7 @@
   }
 
   /* Returns one entry per configured map: { map, status: 'ok'|'not-connected'|'error', result?, error? } */
-  async function screen(lat, lon, cfg, { timeoutMs = 45000 } = {}) {
+  async function screen(lat, lon, cfg, { timeoutMs = 25000 } = {}) {
     RELAY = cfg.relay || null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

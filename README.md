@@ -2,7 +2,7 @@
 
 **What is this land suitable for, and why?** A map-first, browser-only screening tool. Pick a site
 (search, coordinates, map click, current location, or draw a parcel), press **Analyze site**, and get
-0–100 suitability scores for residential, commercial and agricultural use with the main reasons,
+0–100 suitability scores for residential, commercial, industrial and agricultural use with the main reasons,
 hazard warnings and a confidence level. A detailed report is available as a download.
 
 Preliminary screening from public data — not engineering certification or regulatory approval.
@@ -37,6 +37,15 @@ METEOR landslide maps and NARC soil (both via the Cloudflare relay on the `data-
 only answers sandip-acharya.com.np and local files), BIPAD incident API, ISRIC SoilGrids (WCS).
 Basemaps: Esri World Imagery (satellite), OpenStreetMap, Esri World Topo. Google imagery is only
 possible through Google's official Map Tiles API with your own key (`googleMapsKey` in `map-config.js`).
+
+## Changes in 2.1
+
+- **Industrial use** is scored alongside residential, commercial and agricultural (provisional weights;
+  see `docs/METHODOLOGY.md`).
+- **Faster analysis.** OpenStreetMap queries run in parallel and try the next public server after 5 s
+  instead of waiting up to 35 s per server; each query has a 40 s budget. BIPAD stops paging older
+  records after 12 s (hard limit 25 s) and keeps what has arrived. Other sources time out at 20–25 s.
+  Repeat analyses of the same site reuse cached answers.
 
 ## Changes in 2.0
 

@@ -33,7 +33,7 @@
     }
   }
 
-  async function fetchSoilGrids(lat, lon, cfg, { timeoutMs = 40000 } = {}) {
+  async function fetchSoilGrids(lat, lon, cfg, { timeoutMs = 25000 } = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

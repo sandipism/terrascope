@@ -155,7 +155,9 @@
       // BIPAD hazard ids: 17 Landslide, 11 Flood, 28 Inundation, 29 Soil erosion, 14 Heavy rainfall,
       // 26 Glacial lake outburst, 3 Avalanche, 8 Earthquake. Add 10 (Fire) if relevant to your method.
       hazards: [17, 11, 28, 29, 14, 26, 3, 8],
-      maxPagesPerDistrict: 20,  // newest first; older records beyond this are skipped
+      maxPagesPerDistrict: 8,   // newest first; older records beyond this are skipped
+      softTimeoutMs: 12000,     // after this, no further (older) pages are requested; the result is marked truncated
+      timeoutMs: 25000,         // hard limit for the BIPAD step
       listCount: 8,              // most recent incidents listed in the report
       sharedPointThreshold: 3    // incidents sharing exact coordinates with this many others are flagged as approximate
     },

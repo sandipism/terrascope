@@ -1,6 +1,6 @@
 # TerraScope 2.0 — suitability scoring methodology
 
-**Status:** provisional (model `2.0-draft`). This is a preliminary screening method using public
+**Status:** provisional (model `2.1-draft`). This is a preliminary screening method using public
 data. It is **not** engineering certification, a site investigation, a legal opinion or regulatory
 approval. All weights, curves and caps live in [`js/suitability/model.js`](../js/suitability/model.js);
 the calculation is in [`js/suitability/engine.js`](../js/suitability/engine.js).
@@ -9,22 +9,25 @@ the calculation is in [`js/suitability/engine.js`](../js/suitability/engine.js).
 
 `indicator (0–100) → factor (weighted mean of indicators) → use score (weighted mean of factors) → constraint caps`
 
-Three uses are scored independently: residential, commercial, agricultural.
+Four uses are scored independently: residential, commercial, industrial, agricultural.
 Classes: 80–100 highly suitable · 60–79 suitable · 40–59 moderately suitable · 20–39 low · 0–19 very low.
 
 ## 2. Factor weights (as provided, kept)
 
-| Factor | Residential | Commercial | Agricultural |
-|---|---:|---:|---:|
-| Hazard safety | 35 | 30 | 25 |
-| Accessibility | 25 | 35 | 10 |
-| Amenities | 20 | 20 | 5 |
-| Terrain & land use | 15 | 10 | 20 |
-| Soil & water | 5 | 5 | 40 |
+| Factor | Residential | Commercial | Industrial | Agricultural |
+|---|---:|---:|---:|---:|
+| Hazard safety | 35 | 30 | 35 | 25 |
+| Accessibility | 25 | 35 | 30 | 10 |
+| Amenities | 20 | 20 | 10 | 5 |
+| Terrain & land use | 15 | 10 | 20 | 20 |
+| Soil & water | 5 | 5 | 5 | 40 |
 
 **Adjustments after reviewing the available data**
 - *Climate* (agriculture) has no dedicated weight and no climate dataset is connected, so an elevation-zone
   proxy (Nepal's agro-ecological belts) is scored **inside "terrain & land use"** (30% of that factor).
+- *Industrial* (added in 2.1, provisional): heavy plant and stored materials raise the consequence of a
+  hazard, so hazard safety carries 35% and a tighter margin; freight needs main-road access; large level
+  platforms make terrain count more than everyday amenities. Weights need review by the method owner.
 - *Hazard safety* is not a plain average: ½ × worst hazard + ½ × mean, so one severe hazard dominates.
 - Weights were otherwise kept; with the current data coverage, hazard indicators carry the most uncertainty,
   which is reflected in confidence rather than by changing weights.
@@ -37,13 +40,13 @@ All curves are piecewise-linear between the listed points (see `model.js`).
 |---|---|---|---|
 | Hazard | Landslide susceptibility | METEOR 2020 rainfall- & earthquake-triggered maps (~90 m) | Worse of the two classes: very low 100 · low 80 · medium 55 · high 25 · very high 5; capped at (nearby class score + 30) if a higher class lies within 500 m; −10 if BIPAD records precisely-located landslides within 1 km. If the map is unavailable: slope proxy (90th-percentile slope; quality 0.35). |
 | Hazard | Flood exposure (proxy) | OSM rivers/streams + 30 m elevation | Safer of: height above nearest channel (0 m→5, 2→20, 5→50, 10→75, 20→95) and distance (0→5, 50→30, 150→60, 300→80, 600 m→95); −10 if lower than surroundings; −10 if precise flood/inundation records within 1 km. |
-| Access | Road, main road, public transport | OSM | Distance decay (road: 50 m→100, 250 m→72, 1 km→35, 3 km→5). Residential 0.6/0.25/0.15; commercial 0.4/0.4/0.2; agriculture road 0.6 + main road 0.4. |
-| Amenities | School, hospital, clinic, market, pharmacy, bank; activity centre | OSM | Distance decay per facility; commercial uses an activity-centre count (schools, banks, markets, clinics, pharmacies within 2 km). |
-| Terrain | Slope | Terrain Tiles (~30 m) | Effective slope = 0.6 × median + 0.4 × 90th pct. Residential optimum ≤8°, 30°→25; commercial ≤5°, 25°→20; agriculture ≤3°, 15°→70, 35°→20 (terracing possible). |
-| Terrain | Land use | OSM land use at the point; else NARC cropland / SoilGrids built-up mask | Compatibility tables per use (e.g. farmland: agriculture 100, residential 70). |
+| Access | Road, main road, public transport | OSM | Distance decay (road: 50 m→100, 250 m→72, 1 km→35, 3 km→5). Residential 0.6/0.25/0.15; commercial 0.4/0.4/0.2; industrial 0.3/0.6/0.1; agriculture road 0.6 + main road 0.4. |
+| Amenities | School, hospital, clinic, market, pharmacy, bank, fire station; activity centre | OSM | Distance decay per facility; commercial uses an activity-centre count (schools, banks, markets, clinics, pharmacies within 2 km); industrial uses fire station 0.45 (≤3 km → 100, 15 km → 40), hospital 0.35, market 0.2. |
+| Terrain | Slope | Terrain Tiles (~30 m) | Effective slope = 0.6 × median + 0.4 × 90th pct. Residential optimum ≤8°, 30°→25; commercial ≤5°, 25°→20; industrial ≤3°, 10°→55, 15°→30; agriculture ≤3°, 15°→70, 35°→20 (terracing possible). |
+| Terrain | Land use | OSM land use at the point; else NARC cropland / SoilGrids built-up mask | Compatibility tables per use (e.g. farmland: agriculture 100, residential 70; industrial land: industrial 100; residential land: industrial 30). |
 | Terrain | Climate (agriculture) | Elevation | ≤1,000 m 100 · 2,000 m 85 · 2,800 m 60 · 3,500 m 30 · 4,200 m 8. |
 | Soil & water | Agriculture: pH, texture, organic carbon, stoniness, irrigation water | NARC (cropland) preferred, else SoilGrids 250 m; OSM canals/rivers | pH: 6.0–7.5 → 100, 5.5 → 70, 5.0 → 45, 8.0 → 75, 8.5 → 45 (general field-crop range; crop-specific ranges differ — e.g. tea prefers acidic soils). Texture: loam 100 … sand 25. Organic C: 20 g/kg → 95. Gravel 15–30 cm: 35% → 65. Water: ≤300 m → 100, 1.5 km → 50. |
-| Soil & water | Residential/commercial: subsoil clay | SoilGrids 60–100 cm | Shrink–swell proxy: ≤25% clay 85, 45% → 45, 60% → 25; −20 for organic-rich soil. |
+| Soil & water | Residential/commercial/industrial: subsoil clay | SoilGrids 60–100 cm | Shrink–swell proxy: ≤25% clay 85, 45% → 45, 60% → 25; −20 for organic-rich soil. |
 
 **Irrigation vs flood:** proximity to water is *beneficial* only in the agricultural water indicator
 (distance only). Flood exposure uses height above the channel, so a field 300 m from a canal and 10 m
@@ -57,16 +60,17 @@ separate factor, because they partly reflect the same hazards the maps describe.
 
 Good access or amenities cannot offset hazards or legal restrictions:
 
-| Condition | Residential | Commercial | Agricultural |
-|---|---:|---:|---:|
-| Always: score ≤ hazard safety + margin | +20 | +20 | +30 |
-| No hazard data at all | 59 | 59 | 59 |
-| Very high landslide susceptibility at the site | 15 | 15 | 30 |
-| Site at a mapped river/stream channel (< 2 m above) | 10 | 10 | 10 |
-| Inside a mapped protected area / national park | 10 | 10 | 25 |
-| Typical slope > 35° | 15 | 15 | 25 |
-| Water body / glacier | 5 | 5 | 5 |
-| Existing built-up land use (OSM, or SoilGrids built-up mask) | — | — | 35 |
+| Condition | Residential | Commercial | Industrial | Agricultural |
+|---|---:|---:|---:|---:|
+| Always: score ≤ hazard safety + margin | +20 | +20 | +15 | +30 |
+| No hazard data at all | 59 | 59 | 59 | 59 |
+| Very high landslide susceptibility at the site | 15 | 15 | 10 | 30 |
+| Site at a mapped river/stream channel (< 2 m above) | 10 | 10 | 10 | 10 |
+| Inside a mapped protected area / national park | 10 | 10 | 5 | 25 |
+| Typical slope > 35° | 15 | 15 | 10 | 25 |
+| Water body / glacier | 5 | 5 | 5 | 5 |
+| Existing built-up land use (OSM, or SoilGrids built-up mask) | — | — | — | 35 |
+| Mapped residential area (OSM land use) | — | — | 45 | — |
 
 ## 5. Missing data and confidence
 

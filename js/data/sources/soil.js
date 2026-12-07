@@ -55,7 +55,7 @@
     };
   }
 
-  async function fetchSoil(lat, lon, cfg, { timeoutMs = 30000 } = {}) {
+  async function fetchSoil(lat, lon, cfg, { timeoutMs = 20000 } = {}) {
     const target = `${cfg.api}?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
     const url = cfg.relay ? `${cfg.relay}${encodeURIComponent(target)}` : target;
     const controller = new AbortController();
