@@ -48,6 +48,7 @@ possible through Google's official Map Tiles API with your own key (`googleMapsK
   sites (OSM `construction` / `proposed` tags) as an overlay, listed in the analysis with distance, and a warning
   or cap when the site is on a footprint. `data/projects.json` is a small hand-kept register of major national
   projects (approximate locations, with source and check date); extend it with verified entries.
+- **Substations** raise industrial scores and lower residential scores very close to a 33 kV+ substation (see `docs/METHODOLOGY.md`).
 - Both read new static tiles (`pw/`, `fp/`) when the `osm-data` branch has been rebuilt with this version, and
   fall back to Overpass until then. Run the **Build OpenStreetMap data** workflow once after merging.
 

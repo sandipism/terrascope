@@ -128,6 +128,18 @@
       majorRoad: P.roads && distanceInd('majorRoad', 'Main road', P.roads.major ? { d: P.roads.major.d, name: P.roads.major.name } : { d: null, searchedM: P.roads.searchedM }, m.curves.majorRoad, 'main road'),
       transit: distanceInd('transit', 'Public transport', fac('bus'), m.curves.transit, 'bus stop')
     };
+    /* Substation proximity: helps industry, reduces housing very close to a 33 kV+ substation. */
+    if (P.power && (use === 'industrial' || use === 'residential')) {
+      if (use === 'industrial') {
+        const sub = P.power.substation;
+        access.grid = sub
+          ? ind('grid', 'Substation (power supply)', ramp(sub.d, m.curves.gridIndustrial), m.quality.grid, `Substation${sub.kv ? ` (${sub.kv} kV)` : ''}${sub.name ? ` ${sub.name}` : ''} ${fmtD(sub.d)} away`)
+          : ind('grid', 'Substation (power supply)', 30, m.quality.osmAbsent * 0.6, `No substation mapped within ${fmtD(P.power.searchedM)}; may be unmapped`);
+      } else if (P.power.hvSubstation) {
+        const h = P.power.hvSubstation;
+        access.grid = ind('grid', 'Distance from substation', ramp(h.d, m.curves.gridResidential), m.quality.grid, `${h.kv} kV substation${h.name ? ` (${h.name})` : ''} ${fmtD(h.d)} away: noise and safety clearance`);
+      }
+    }
     let centrality = null;
     if (F) {
       const n = ['school', 'bank', 'market', 'health_facility', 'pharmacy'].reduce((s, k) => s + (F[k] ? F[k].count2km : 0), 0);
@@ -185,6 +197,7 @@
     if (shared.flood && shared.flood.inChannel) caps.push({ cap: c.inChannel, reason: 'Site is at a mapped river or stream channel' });
     if (P.landuse && P.landuse.protectedArea) caps.push({ cap: c.protectedArea[use], reason: `Inside ${P.landuse.protectedArea.name} (protected area): legal restrictions likely` });
     if (P.power && P.power.corridor) caps.push({ cap: c.powerCorridor[use], reason: `Inside the right-of-way of a ${P.power.corridor.kv == null ? 'transmission' : P.power.corridor.kv + ' kV'} line: building restricted` });
+    if (use === 'residential' && P.power && P.power.hvSubstation && P.power.hvSubstation.d <= c.nearSubstation.distanceM) caps.push({ cap: c.nearSubstation.residential, reason: `Within ${c.nearSubstation.distanceM} m of a ${P.power.hvSubstation.kv} kV substation: noise and safety clearance` });
     const onProject = P.future && P.future.items.find(i => i.inFootprint);
     if (onProject) caps.push({ cap: c.plannedFootprint[use], reason: `On the footprint of a planned or under-construction project (${onProject.label}): acquisition or restrictions likely` });
     if (P.terrain && P.terrain.slopeMedian > c.steepSlope.thresholdDeg) caps.push({ cap: c.steepSlope[use], reason: `Very steep ground (typical slope ${P.terrain.slopeMedian.toFixed(0)}°)` });

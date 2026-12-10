@@ -54,9 +54,9 @@
     indicators: {
       hazard: { landslide: 1, flood: 1 },                                   // combined with a worst-case rule (engine)
       access: {
-        residential: { road: 0.6, majorRoad: 0.25, transit: 0.15 },
+        residential: { road: 0.6, majorRoad: 0.25, transit: 0.15, grid: 0.4 },        // grid: penalty only, very close to a 33 kV+ substation
         commercial: { road: 0.4, majorRoad: 0.4, transit: 0.2 },
-        industrial: { road: 0.3, majorRoad: 0.6, transit: 0.1 },             // freight on main roads; workers' transport
+        industrial: { road: 0.3, majorRoad: 0.6, transit: 0.1, grid: 0.5 },             // freight on main roads; workers' transport
         agricultural: { road: 0.6, majorRoad: 0.4 }
       },
       amenities: {
@@ -82,7 +82,7 @@
     /* Data quality (0–1) per indicator source: feeds the confidence score. */
     quality: {
       landslideMap: 0.7, landslideSlopeProxy: 0.35, flood: 0.5, osm: 0.75, osmAbsent: 0.5,
-      slope: 0.6, landuseOsm: 0.6, landuseDerived: 0.4, climateProxy: 0.4,
+      slope: 0.6, grid: 0.65, landuseOsm: 0.6, landuseDerived: 0.4, climateProxy: 0.4,
       soilNarc: 0.7, soilGrids: 0.45, soilGridsNearby: 0.3
     },
 
@@ -97,6 +97,11 @@
       // Distances in metres.
       road: [[0, 100], [50, 100], [100, 90], [250, 72], [500, 55], [1000, 35], [2000, 15], [3000, 5]],
       majorRoad: [[0, 100], [500, 95], [1000, 80], [2500, 55], [5000, 30], [10000, 10]],
+      // Distance (m) to the nearest substation. Industry: a nearby substation means power supply and a grid
+      // connection (large loads need one). Housing: very close to a 33 kV+ substation means noise, safety clearances
+      // and weaker resale, so the score is reduced when near and returns to neutral beyond ~600 m.
+      gridIndustrial: [[0, 100], [2000, 100], [5000, 75], [10000, 40]],
+      gridResidential: [[0, 35], [100, 35], [300, 70], [600, 100]],
       transit: [[0, 100], [300, 95], [800, 70], [1500, 45], [3000, 20], [5000, 10]],
       school: [[0, 100], [500, 100], [1000, 85], [2000, 60], [4000, 30], [8000, 10]],
       hospital: [[0, 100], [2000, 100], [5000, 75], [10000, 45], [20000, 20], [30000, 10]],
@@ -150,6 +155,7 @@
       powerCorridor: { residential: 30, commercial: 30, industrial: 40, agricultural: 70 },
       // On the footprint of a planned or under-construction road, railway, line or building site: acquisition likely.
       plannedFootprint: { residential: 35, commercial: 35, industrial: 35, agricultural: 50 },
+      nearSubstation: { distanceM: 100, residential: 75 },                  // housing within 100 m of a 33 kV+ substation
       waterBody: 5,
       builtUpForAgriculture: 35,                                             // mapped residential/commercial/industrial land
       residentialForIndustry: 45                                             // mapped residential area: zoning and nuisance conflicts

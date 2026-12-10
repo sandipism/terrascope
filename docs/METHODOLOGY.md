@@ -117,5 +117,7 @@ Good access or amenities cannot offset hazards or legal restrictions:
 - **Projects:** OSM `highway|railway|power|aeroway = construction|proposed` and `landuse=construction`. A site within 30 m of a road,
   40 m of a railway, 25 m of a line, 300 m of airport works, or inside a building site is "on the footprint".
   Proposed items may never be built. `data/projects.json` entries only warn (they never cap the score): their area of influence is broad and approximate.
-- Not scored: proximity to a substation (listed only), and any positive effect of a new road on access.
+- **Substations (scored):** an "Access" indicator. Industry: 100 within 2 km, 75 at 5 km, 40 at 10 km, 30 if none is mapped within 10 km (weight 0.5 of the access factor).
+  Housing: reduced within ~600 m of a 33 kV+ substation (35 within 100 m, 70 at 300 m, neutral from 600 m; weight 0.4), plus a cap of 75 within 100 m. Nothing is deducted when no substation is mapped.
+- Not scored: any positive effect of a new road on access.
 - Limits: OSM has few mapped plans; absence of a hit is not evidence that nothing is planned.

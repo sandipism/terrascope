@@ -391,7 +391,8 @@
         searchedM: cfg.searchM, count: lines.length,
         nearest: pick(lines[0]), nearestTransmission: pick(trans[0]),
         corridor: pick(corr), caution: corr ? null : pick(caution),
-        substation: subs[0] ? { d: subs[0].m.distance, name: subs[0].name, kv: subs[0].kv } : null
+        substation: subs[0] ? { d: subs[0].m.distance, name: subs[0].name, kv: subs[0].kv } : null,
+        hvSubstation: (() => { const h = subs.find(x => x.kv != null && x.kv >= 33); return h ? { d: h.m.distance, name: h.name, kv: h.kv } : null; })()
       }
     };
   }
