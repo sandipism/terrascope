@@ -13,7 +13,7 @@
   'use strict';
 
   TS.method = {
-    version: '2.0-draft',
+    version: '2.4-draft',
     reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
 
     /* Where the pre-built OpenStreetMap files live (see tools/build_osm_data.py). When they are
@@ -41,6 +41,37 @@
         { max: Infinity, label: 'Higher than its surroundings', note: 'Surface water is more likely to flow away from the site than towards it.' }
       ],
       smallPlotCells: 4 // warn when the analysed area covers fewer than this many ~30 m source cells
+    },
+
+    /* Transmission lines and substations (OpenStreetMap power=*). Corridor half-widths are the
+       distance from the line centre within which building is normally restricted. PROVISIONAL:
+       confirm the right-of-way rules with the Nepal Electricity Authority for the voltage concerned. */
+    power: {
+      searchM: 10000,                                   // lines and substations within this distance are listed
+      lineKinds: ['line', 'minor_line', 'cable'],       // power=* values drawn as lines
+      pointKinds: ['substation', 'plant'],              // power=* values drawn as points
+      transmissionKinds: ['line'],                      // only these get a corridor restriction (not distribution, not buried cable)
+      corridorHalfWidthM: [                             // [minimum kV, metres each side of the centre line], highest first
+        [400, 23], [220, 15], [132, 9], [66, 9], [33, 6], [11, 3], [0, 9]
+      ],
+      unknownKvHalfWidthM: 9,                           // line with no voltage mapped: assume the common 132 kV width
+      cautionM: 100,                                    // nearer than this to a 66 kV+ line: caution (noise, safety, resale)
+      cautionMinKv: 66,
+      voltageBands: [[400, '#d6336c'], [220, '#e8590c'], [132, '#f59f00'], [33, '#9775fa'], [0, '#adb5bd']]
+    },
+
+    /* Planned and under-construction projects that could change the area. OpenStreetMap lifecycle
+       tags give the alignments; data/projects.json is a hand-kept register of major projects. */
+    future: {
+      searchM: 5000,
+      osm: [
+        '["highway"~"^(construction|proposed)$"]', '["railway"~"^(construction|proposed)$"]',
+        '["power"~"^(construction|proposed)$"]', '["aeroway"~"^(construction|proposed)$"]',
+        '["landuse"="construction"]'
+      ],
+      footprintM: { road: 30, rail: 40, power: 25, aeroway: 300, area: 0 }, // site this close = inside the footprint
+      registerUrl: './data/projects.json',
+      registerAlertKm: 10                                // register projects closer than this are listed
     },
 
     waterways: {

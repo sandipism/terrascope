@@ -27,7 +27,13 @@
         url: `${ESRI}/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}`, attribution: 'Hillshade © Esri' },
       { id: 'roads', label: 'Roads & waterways', kind: 'context', needsAnalysis: true },
       { id: 'amenities', label: 'Amenities & open space', kind: 'context', needsAnalysis: true },
-      { id: 'incidents', label: 'Recorded disasters', kind: 'context', needsAnalysis: true }
+      { id: 'incidents', label: 'Recorded disasters', kind: 'context', needsAnalysis: true },
+      { id: 'power', label: 'Transmission lines & substations', kind: 'infra', minZoom: 10, note: 'zoom in',
+        legend: [['400 kV', '#d6336c'], ['220 kV', '#e8590c'], ['132 kV', '#f59f00'], ['33–66 kV', '#9775fa'], ['Other / unknown', '#adb5bd']] },
+      { id: 'future', label: 'Planned & under-construction', kind: 'infra', minZoom: 10, note: 'zoom in',
+        legend: [['Under construction', '#e8590c'], ['Proposed', '#1c7ed6']] },
+      { id: 'projects', label: 'Major projects (national register)', kind: 'register',
+        legend: [['Under construction', '#e8590c'], ['Proposed', '#1c7ed6'], ['Area likely affected (approximate)', 'rgba(28,126,214,.25)']] }
     ],
     unavailableOverlays: ['Flood hazard map: no reliable public flood map is available for Nepal-wide use']
   };

@@ -38,6 +38,20 @@ only answers sandip-acharya.com.np and local files), BIPAD incident API, ISRIC S
 Basemaps: Esri World Imagery (satellite), OpenStreetMap, Esri World Topo. Google imagery is only
 possible through Google's official Map Tiles API with your own key (`googleMapsKey` in `map-config.js`).
 
+## Changes in 2.4
+
+- **Transmission lines and substations** (OpenStreetMap `power=*`): a map overlay, distance and voltage of the
+  nearest line, and a right-of-way check. A site inside the assumed corridor gets a critical warning and a
+  score cap (see `suitabilityModel.constraints.powerCorridor`). Corridor widths in `method.power` are
+  **provisional**: confirm them with the Nepal Electricity Authority.
+- **Future projects**: planned and under-construction roads, railways, power lines, airport works and building
+  sites (OSM `construction` / `proposed` tags) as an overlay, listed in the analysis with distance, and a warning
+  or cap when the site is on a footprint. `data/projects.json` is a small hand-kept register of major national
+  projects (approximate locations, with source and check date); extend it with verified entries.
+- **Substations** raise industrial scores and lower residential scores very close to a 33 kV+ substation (see `docs/METHODOLOGY.md`).
+- Both read new static tiles (`pw/`, `fp/`) when the `osm-data` branch has been rebuilt with this version, and
+  fall back to Overpass until then. Run the **Build OpenStreetMap data** workflow once after merging.
+
 ## Changes in 2.1
 
 - **Industrial use** is scored alongside residential, commercial and agricultural (provisional weights;

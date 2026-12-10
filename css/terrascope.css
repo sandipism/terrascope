@@ -199,3 +199,9 @@
   .ts-score strong { font-size: 11.5px; }
   .ts-score small { font-size: 10px; }
 }
+
+/* Nearby infrastructure notes (power lines, planned projects) */
+.ts-infra { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.ts-infra li { font-size: 13px; }
+.ts-infra small { display: block; color: var(--ts-muted); font-size: 12px; margin-top: 1px; }
+.ts-check small.ts-zoom-note { color: var(--ts-muted); }

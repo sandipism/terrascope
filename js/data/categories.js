@@ -88,6 +88,28 @@
       ]
     },
     {
+      id: 'power', group: 'hazard', title: 'Transmission lines & substations', icon: '⚡', tone: 'history',
+      summary: 'Nearest high-voltage line, its right-of-way, and substations',
+      checks: 'Whether the site lies in the right-of-way of a mapped transmission line, how far the nearest lines and substations are, and their voltage.',
+      uncertainty: 'Lines come from OpenStreetMap, so position and voltage are approximate and some lines are missing. Right-of-way widths used here are provisional; the Nepal Electricity Authority sets the real ones by voltage.',
+      questions: [
+        'Do any power lines cross or run beside the plot? Ask the Nepal Electricity Authority for the right-of-way at that voltage.',
+        'Are poles or towers planned on or near the plot?',
+        'Is a grid connection of the capacity you need available nearby?'
+      ]
+    },
+    {
+      id: 'future', group: 'hazard', title: 'Planned projects nearby', icon: '⚒', tone: 'history',
+      summary: 'Roads, railways, lines, airports and sites under construction or proposed',
+      checks: 'Planned or under-construction roads, railways, power lines, airport works and building sites mapped in OpenStreetMap, plus a small register of major national projects, and whether the site is on or near them.',
+      uncertainty: 'Only projects a mapper has drawn, or that are in the short register, appear. Most plans are not mapped, alignments change, and proposed projects are often delayed or dropped. Treat a hit as a prompt to ask, and a miss as no assurance.',
+      questions: [
+        'Ask the municipality and the relevant department (roads, railways, energy) whether any alignment, expansion or acquisition is planned near the plot.',
+        'Is the plot inside a notified road or project corridor, or a planned land-pooling area?',
+        'Could a new road, line or industry nearby change access, noise, values or the character of the area?'
+      ]
+    },
+    {
       id: 'roads', group: 'access', title: 'Road access', icon: '═', tone: 'parcel',
       summary: 'Nearest mapped road and its class',
       checks: 'The nearest mapped road a vehicle can use, its class and surface as mapped, and the nearest larger road.',

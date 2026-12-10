@@ -67,6 +67,8 @@ Good access or amenities cannot offset hazards or legal restrictions:
 | Very high landslide susceptibility at the site | 15 | 15 | 10 | 30 |
 | Site at a mapped river/stream channel (< 2 m above) | 10 | 10 | 10 | 10 |
 | Inside a mapped protected area / national park | 10 | 10 | 5 | 25 |
+| Inside a transmission-line right-of-way (provisional widths, `method.power`) | 30 | 30 | 40 | 70 |
+| On the footprint of a planned or under-construction project (OSM) | 35 | 35 | 35 | 50 |
 | Typical slope > 35° | 15 | 15 | 10 | 25 |
 | Water body / glacier | 5 | 5 | 5 | 5 |
 | Existing built-up land use (OSM, or SoilGrids built-up mask) | — | — | — | 35 |
@@ -105,3 +107,17 @@ Good access or amenities cannot offset hazards or legal restrictions:
 7. Weights and thresholds are **expert-judgement defaults**; they have not been calibrated against observed
    outcomes and should be reviewed (and versioned) by the method owner.
 8. Crop-specific suitability (e.g. rice vs tea) is not modelled; agricultural scores describe general field crops.
+
+
+## Transmission lines and future projects (2.4)
+
+- **Lines:** OSM `power=line|minor_line|cable`, substations and plants. Only `power=line` (not underground) gets a
+  right-of-way test. Half-widths by voltage: 400 kV 23 m, 220 kV 15 m, 132 kV and 66 kV 9 m, 33 kV 6 m, 11 kV 3 m; lines with no voltage use 9 m.
+  These are provisional placeholders, not NEA figures. A caution is raised within 100 m of a 66 kV+ line.
+- **Projects:** OSM `highway|railway|power|aeroway = construction|proposed` and `landuse=construction`. A site within 30 m of a road,
+  40 m of a railway, 25 m of a line, 300 m of airport works, or inside a building site is "on the footprint".
+  Proposed items may never be built. `data/projects.json` entries only warn (they never cap the score): their area of influence is broad and approximate.
+- **Substations (scored):** an "Access" indicator. Industry: 100 within 2 km, 75 at 5 km, 40 at 10 km, 30 if none is mapped within 10 km (weight 0.5 of the access factor).
+  Housing: reduced within ~600 m of a 33 kV+ substation (35 within 100 m, 70 at 300 m, neutral from 600 m; weight 0.4), plus a cap of 75 within 100 m. Nothing is deducted when no substation is mapped.
+- Not scored: any positive effect of a new road on access.
+- Limits: OSM has few mapped plans; absence of a hit is not evidence that nothing is planned.

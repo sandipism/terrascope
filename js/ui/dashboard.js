@@ -35,6 +35,14 @@
     panel.querySelector('.ts-panel-body').innerHTML = `<div class="ts-error"><strong>Analysis failed</strong><p>${esc(msg)}</p><button type="button" class="ts-btn" data-action="analyze">Try again</button></div>`;
   }
 
+  /* Short "what is nearby" notes for power lines and planned projects. */
+  function infra(result) {
+    const C = (result && result.categories) || {};
+    const rows = [['power', 'Power lines'], ['future', 'Planned projects']].filter(([id]) => C[id] && (C[id].status === 'available' || C[id].status === 'none-found'))
+      .map(([id, label]) => `<li><strong>${label}</strong><small>${esc(C[id].summary)}</small></li>`);
+    return rows.length ? `<ul class="ts-infra">${rows.join('')}</ul>` : '';
+  }
+
   function render(panel, d) {
     const A = d.assessment, M = TS.suitabilityModel;
     const sel = A.uses[d.selectedUse];
@@ -55,6 +63,7 @@
           <span class="ts-conf conf-${A.confidenceLabel.toLowerCase()}" title="How complete and reliable the data behind these scores is">${esc(A.confidenceLabel)} confidence · ${A.confidence}%</span>
         </section>
         ${A.warnings.filter(w => w.level !== 'info').length ? `<ul class="ts-warnings">${A.warnings.filter(w => w.level !== 'info').map(w => `<li class="${w.level}">${esc(w.text)}</li>`).join('')}</ul>` : ''}
+        ${infra(d.result)}
         <section class="ts-why">
           <p class="ts-kicker">Why: ${esc(sel.label.toLowerCase())} ${sel.score == null ? '' : `scores ${sel.score}`}</p>
           ${sel.caps.length ? `<p class="ts-cap">Score capped at ${sel.score} (raw ${sel.raw}): ${esc(sel.caps.map(c => c.reason).join('; '))}</p>` : ''}

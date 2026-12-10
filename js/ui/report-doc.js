@@ -21,6 +21,8 @@
         g += p.kind === 'incident' ? `<circle cx="${x}" cy="${y}" r="4" fill="#d64545"/>` : `<circle cx="${x}" cy="${y}" r="3.5" fill="#fff" stroke="#555"/>`;
       });
     }
+    if (context && context.power) context.power.filter(l => near(l.coords)).forEach(l => { g += `<path d="${path(l.coords)}" fill="none" stroke="#7048e8" stroke-width="2" stroke-dasharray="7 4"/>`; });
+    if (context && context.future) context.future.filter(f => near(f.coords)).forEach(f => { g += `<path d="${path(f.coords)}${f.area ? 'Z' : ''}" fill="${f.area ? 'rgba(232,89,12,.15)' : 'none'}" stroke="${f.status === 'proposed' ? '#1c7ed6' : '#e8590c'}" stroke-width="3" stroke-dasharray="2 5" stroke-linecap="round"/>`; });
     if (outline) g += `<path d="${path(outline)}Z" fill="rgba(230,170,40,.18)" stroke="#c98a12" stroke-width="2.5"/>`;
     const bar = 200 * k;
     return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Site map">
@@ -29,7 +31,7 @@
       <g transform="translate(20 ${H - 22})"><path d="M0 -5V0H${bar}V-5" stroke="#333" fill="none" stroke-width="2"/><text x="0" y="-9" font-size="11">200 m</text></g>
       <g transform="translate(${W - 26} 34)"><path d="M0 -16L6 4L0 0L-6 4Z" fill="#333"/><text y="18" text-anchor="middle" font-size="11">N</text></g>
     </svg>
-    <p class="cap">Roads (grey, main roads amber), waterways (blue), open spaces (green), facilities (white), recorded disasters (red) from the analysis. © OpenStreetMap contributors, BIPAD.</p>`;
+    <p class="cap">Roads (grey, main roads amber), waterways (blue), open spaces (green), facilities (white), recorded disasters (red), power lines (purple dashes), planned or under-construction projects (orange, proposed in blue; dotted) from the analysis. © OpenStreetMap contributors, BIPAD.</p>`;
   }
 
   function facts(cat) {
@@ -89,7 +91,7 @@
 
 <h2>2. Site map</h2>${siteMap(site, outline, result.context)}
 
-<h2>3. Hazard findings</h2>${sec(['landslide', 'waterways', 'hazards', 'drainage'])}
+<h2>3. Hazard findings</h2>${sec(['landslide', 'waterways', 'hazards', 'drainage', 'power', 'future'])}
 
 <h2>4. Score breakdown</h2>${breakdown}
 
@@ -97,7 +99,7 @@
 
 <h2>6. Methodology</h2>
 <p>Weighted multi-criteria screening. Each indicator is converted to a 0–100 score with documented curves (distance decay, slope classes, hazard classes, soil ranges), combined into five factors, then weighted per use:</p>${weights}
-<p>Hazard safety combines landslide and flood indicators so the worse hazard dominates (½ minimum + ½ mean). Constraints cap the final score: score ≤ hazard safety + 20 (industrial + 15, agriculture + 30); very high landslide susceptibility, a site at a mapped channel, protected areas, slopes over 35°, water bodies, (for agriculture) existing built-up land and (for industry) mapped residential areas each impose fixed caps; missing hazard data caps the score at 59. Factors without data are left out and their weight redistributed, which lowers confidence. Confidence = weighted average of each factor's data coverage × source quality. Full details: github.com/sandipism/terrascope/blob/main/docs/METHODOLOGY.md</p>
+<p>Hazard safety combines landslide and flood indicators so the worse hazard dominates (½ minimum + ½ mean). Constraints cap the final score: score ≤ hazard safety + 20 (industrial + 15, agriculture + 30); very high landslide susceptibility, a site at a mapped channel, protected areas, slopes over 35°, inside a transmission-line right-of-way or on a planned project's footprint, water bodies, (for agriculture) existing built-up land and (for industry) mapped residential areas each impose fixed caps; missing hazard data caps the score at 59. Factors without data are left out and their weight redistributed, which lowers confidence. Confidence = weighted average of each factor's data coverage × source quality. Full details: github.com/sandipism/terrascope/blob/main/docs/METHODOLOGY.md</p>
 
 <h2>7. Data sources</h2><table class="grid"><tbody>${sources.map(s => `<tr><td><b>${esc(s.label)}</b><div class="note">${esc(s.detail || '')}</div></td><td>${s.connected ? 'Used' : 'Not available'}</td></tr>`).join('')}</tbody></table>
 
