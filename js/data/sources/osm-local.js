@@ -6,7 +6,9 @@
   'use strict';
 
   const M_LAT = 110574, M_LON = 111320;
-  let base = './data/osm/';
+  /* method.js loads first, so the configured location is known before any lookup runs
+     (several lookups start in parallel and must all agree on it). */
+  let base = ((TS.method && TS.method.osmData && TS.method.osmData.base) || './data/osm/').replace(/\/?$/, '/');
   let manifestPromise = null;
   const tiles = new Map();
   let facilitiesPromise = null;
@@ -88,6 +90,31 @@
     return out;
   }
 
+  const landTiles = new Map();
+  const inRing = (ring, lat, lon) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [yi, xi] = ring[i], [yj, xj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+
+  /* Tags of every land-use / protected / natural area that contains the point, smallest area first
+     (the most specific). Returns null when this build has no land-use files (then use Overpass);
+     an empty array means "nothing mapped here". */
+  async function landUseAt(lat, lon, dataBase) {
+    const meta = await ready(dataBase);
+    if (!meta || !meta.landuse) return null;
+    const key = `${Math.floor(lon / 0.1)}_${Math.floor(lat / 0.1)}`;
+    if (!landTiles.has(key)) landTiles.set(key, getJson(`${base}lu/${key}.json`, { optional: true }).then(t => (t && t.areas) || []));
+    const hits = [];
+    (await landTiles.get(key)).forEach(([tags, area, polys]) => {
+      if (polys.some(([outer, ...holes]) => inRing(outer, lat, lon) && !holes.some(h => inRing(h, lat, lon)))) hits.push({ tags, area });
+    });
+    return hits.sort((a, b) => a.area - b.area).map(h => h.tags);
+  }
+
   TS.sources = TS.sources || {};
-  TS.sources.osmLocal = { ready, lines, points, polylineDistance };
+  TS.sources.osmLocal = { ready, lines, points, landUseAt, polylineDistance };
 })(window.TerraScope = window.TerraScope || {});

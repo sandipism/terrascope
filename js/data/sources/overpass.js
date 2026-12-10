@@ -374,12 +374,16 @@
      an area database; overpass.private.coffee is tried first because it has one. An empty
      answer means "nothing mapped", not "no restriction". */
   async function fetchLandUse(lat, lon, { endpoints, onStatus } = {}) {
-    const q = `[out:json][timeout:15];is_in(${lat.toFixed(6)},${lon.toFixed(6)})->.a;(`
-      + 'area.a["landuse"];area.a["boundary"~"^(protected_area|national_park)$"];area.a["leisure"="nature_reserve"];'
-      + 'area.a["natural"~"^(water|wetland|wood|glacier|scrub|grassland|bare_rock)$"];);out tags;';
-    const list = endpoints || ['https://overpass.private.coffee/api/interpreter'].concat(DEFAULT_ENDPOINTS.filter(e => !/private\.coffee/.test(e)));
-    const { json } = await runQuery(q, list, onStatus, { budgetMs: 25000 });
-    const els = (json.elements || []).map(e => e.tags || {});
+    let els = null;
+    if (TS.sources.osmLocal) { try { els = await TS.sources.osmLocal.landUseAt(lat, lon); } catch (e) { els = null; } }
+    if (!els) {
+      const q = `[out:json][timeout:15];is_in(${lat.toFixed(6)},${lon.toFixed(6)})->.a;(`
+        + 'area.a["landuse"];area.a["boundary"~"^(protected_area|national_park)$"];area.a["leisure"="nature_reserve"];'
+        + 'area.a["natural"~"^(water|wetland|wood|glacier|scrub|grassland|bare_rock)$"];);out tags;';
+      const list = endpoints || ['https://overpass.private.coffee/api/interpreter'].concat(DEFAULT_ENDPOINTS.filter(e => !/private\.coffee/.test(e)));
+      const { json } = await runQuery(q, list, onStatus, { budgetMs: 25000 });
+      els = (json.elements || []).map(e => e.tags || {});
+    }
     const protectedArea = els.find(t => /^(protected_area|national_park)$/.test(t.boundary || '') || t.leisure === 'nature_reserve');
     const lu = els.find(t => t.landuse);
     const nat = els.find(t => t.natural);

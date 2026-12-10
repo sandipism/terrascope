@@ -60,11 +60,12 @@ possible through Google's official Map Tiles API with your own key (`googleMapsK
 The public Overpass servers are shared and slow at peak times. TerraScope can instead read a
 pre-built copy of Nepal's OpenStreetMap data (roads, waterways, open spaces, facilities) as static
 files: one `facilities.json` plus small map tiles in `t/`. If the files are published it uses them
-(no Overpass calls for roads, water, open space or facilities, so results come back in about a
-second); if not, it falls back to Overpass automatically. Land-use and protected-area checks
-(`is_in`) still use Overpass.
+(no Overpass calls at all: roads, water, open space, facilities, land use and protected areas), so
+results come back in about a second); if not, it falls back to Overpass automatically. Land use and
+protected areas come from polygons clipped to the same tiles (`lu/`); if a published build has no
+`lu/` files, only that check falls back to Overpass.
 
-Build (needs `pip install osmium`; the extract is ~200 MB from download.geofabrik.de):
+Build (needs `pip install osmium shapely`; the extract is ~200 MB from download.geofabrik.de):
 
 ```bash
 curl -L -o nepal.osm.pbf https://download.geofabrik.de/asia/nepal-latest.osm.pbf
