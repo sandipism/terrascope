@@ -9,13 +9,18 @@ Output (all JSON, served as static files):
   facilities.json      every facility point in the area:  [[id, "n|w", lat, lon, {tags}], ...]
   t/<ix>_<iy>.json     lines and areas whose bounding box touches the tile (ix = floor(lon*10),
                        iy = floor(lat*10)):  {"ways": [[id, {tags}, [[lat, lon], ...]], ...]}
+  lu/<ix>_<iy>.json    land-use / protected-area / natural polygons, clipped to the tile and simplified
+                       (~3 m), for "what is at this point":
+                       {"areas": [[{tags}, area_m2, [[ring, hole, ...], ...]], ...]}  ring = [[lat, lon], ...]
 
 KEEP THE LISTS BELOW IN STEP WITH js/data/method.js (roads.motorable, waterways.kinds,
 openSpace.osm, facilities.*.osm). tools/check-osm-data.js fails if they drift.
-Needs: pip install osmium
+Needs: pip install osmium shapely
 """
 import json, math, os, sys
 import osmium
+import shapely
+from shapely.geometry import Polygon, MultiPolygon, GeometryCollection
 
 TILE = 0.1  # degrees (~11 km)
 ROAD = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'service',
@@ -27,6 +32,11 @@ FAC_AMENITY = {'hospital', 'clinic', 'doctors', 'health_post', 'pharmacy', 'scho
                'fire_station', 'marketplace', 'bank', 'atm', 'bus_station'}
 FAC_HEALTHCARE = {'hospital', 'centre', 'clinic', 'health_post', 'doctor'}
 FAC_SHOP = {'supermarket', 'department_store'}
+# Must match the is_in query in js/data/sources/overpass.js (fetchLandUse).
+LU_BOUNDARY = {'protected_area', 'national_park'}
+LU_NATURAL = {'water', 'wetland', 'wood', 'glacier', 'scrub', 'grassland', 'bare_rock'}
+LU_KEEP = ('landuse', 'boundary', 'leisure', 'natural', 'name', 'name:en', 'int_name', 'protect_class')
+SIMPLIFY_DEG = 0.00003  # ~3 m
 KEEP = ('name', 'name:en', 'ref', 'highway', 'waterway', 'leisure', 'landuse', 'amenity', 'healthcare', 'shop',
         'public_transport', 'emergency', 'surface', 'width', 'lanes')
 
@@ -47,6 +57,61 @@ def is_facility(t):
     return (t.get('amenity') in FAC_AMENITY or t.get('healthcare') in FAC_HEALTHCARE or t.get('shop') in FAC_SHOP
             or t.get('highway') == 'bus_stop' or t.get('public_transport') == 'station'
             or t.get('emergency') == 'assembly_point')
+
+
+def is_landuse(t):
+    return ('landuse' in t or t.get('boundary') in LU_BOUNDARY or t.get('leisure') == 'nature_reserve'
+            or t.get('natural') in LU_NATURAL)
+
+
+def polys(g):
+    if isinstance(g, Polygon):
+        return [g] if not g.is_empty else []
+    if isinstance(g, (MultiPolygon, GeometryCollection)):
+        return [p for part in g.geoms for p in polys(part)]
+    return []
+
+
+def ring(coords):
+    return [[round(y, 5), round(x, 5)] for x, y in coords]
+
+
+def build_landuse(src, out):
+    """Second pass: assemble polygons (ways and multipolygon relations), clip each to the 0.1 degree
+    tiles it touches and write one file per tile. Tiles hold ready-made JSON strings to save memory."""
+    wkb = osmium.geom.WKBFactory()
+    tiles, count = {}, 0
+    fp = osmium.FileProcessor(src, osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION | osmium.osm.AREA).with_areas()
+    for o in fp:
+        if not o.is_area():
+            continue
+        d = {tag.k: tag.v for tag in o.tags}
+        if not is_landuse(d):
+            continue
+        try:
+            g = shapely.from_wkb(wkb.create_multipolygon(o))
+            if not g.is_valid:
+                g = g.buffer(0)
+        except Exception:
+            continue
+        if g.is_empty:
+            continue
+        area_m2 = round(g.area * 110574 * 111320 * math.cos(math.radians(g.centroid.y)))
+        g = g.simplify(SIMPLIFY_DEG, preserve_topology=True)
+        tags = {k: d[k] for k in LU_KEEP if k in d}
+        minx, miny, maxx, maxy = g.bounds
+        count += 1
+        for ix in range(math.floor(minx / TILE), math.floor(maxx / TILE) + 1):
+            for iy in range(math.floor(miny / TILE), math.floor(maxy / TILE) + 1):
+                piece = shapely.clip_by_rect(g, ix * TILE, iy * TILE, (ix + 1) * TILE, (iy + 1) * TILE)
+                rings = [[ring(p.exterior.coords)] + [ring(h.coords) for h in p.interiors] for p in polys(piece)]
+                if rings:
+                    tiles.setdefault((ix, iy), []).append(json.dumps([tags, area_m2, rings], separators=(',', ':'), ensure_ascii=False))
+    os.makedirs(os.path.join(out, 'lu'), exist_ok=True)
+    for (ix, iy), items in tiles.items():
+        with open(os.path.join(out, 'lu', f'{ix}_{iy}.json'), 'w') as f:
+            f.write('{"areas":[' + ','.join(items) + ']}')
+    return len(tiles), count
 
 
 def r5(x):
@@ -90,12 +155,14 @@ def main(src, out):
     for (ix, iy), ways in tiles.items():
         dump(os.path.join(out, 't', f'{ix}_{iy}.json'), {'ways': ways})
     dump(os.path.join(out, 'facilities.json'), facilities)
+    lu_tiles, lu_areas = build_landuse(src, out)
     import datetime
     dump(os.path.join(out, 'manifest.json'), {
+        'landuse': True, 'landuseTiles': lu_tiles, 'landuseAreas': lu_areas,
         'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'osmTimestamp': newest, 'tileDegrees': TILE, 'tiles': len(tiles), 'facilities': len(facilities),
         'ways': sum(len(v) for v in tiles.values())})
-    print(f'{len(tiles)} tiles, {len(facilities)} facilities')
+    print(f'{len(tiles)} tiles, {len(facilities)} facilities, {lu_areas} land-use areas in {lu_tiles} tiles')
 
 
 if __name__ == '__main__':

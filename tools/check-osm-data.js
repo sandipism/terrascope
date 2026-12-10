@@ -16,6 +16,10 @@ Object.values(m.facilities).flat().forEach(i => values(i.osm).forEach(([k, v]) =
   if (facKey[k]) need.push([facKey[k], v]);
   else if (!py.includes(`'${k}'`) || !py.includes(`'${v}'`)) need.push([k, v]);
 }));
+const ov = fs.readFileSync(__dirname + '/../js/data/sources/overpass.js', 'utf8');
+const q = re => { const m = ov.match(re); return m ? m[1].split('|') : []; };
+q(/area\.a\["boundary"~"\^\(([^)]*)\)\$"\]/).forEach(v => need.push(['LU_BOUNDARY', v]));
+q(/area\.a\["natural"~"\^\(([^)]*)\)\$"\]/).forEach(v => need.push(['LU_NATURAL', v]));
 const missing = need.filter(([set, v]) => /^[A-Z_]+$/.test(set) ? !setOf(set).has(v) : true);
 if (missing.length) { console.error('build_osm_data.py is missing:', JSON.stringify(missing)); process.exit(1); }
-console.log('OK: build_osm_data.py covers every OSM tag value in method.js');
+console.log('OK: build_osm_data.py covers every OSM tag value in method.js and the land-use query');
