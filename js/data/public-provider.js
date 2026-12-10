@@ -359,6 +359,110 @@
     };
   }
 
+  /* ---------- transmission lines and planned projects ---------- */
+  const corridorHalf = (method, kv) => {
+    if (kv == null) return method.power.unknownKvHalfWidthM;
+    return (method.power.corridorHalfWidthM.find(([min]) => kv >= min) || [0, method.power.unknownKvHalfWidthM])[1];
+  };
+  const kvLabel = kv => (kv == null ? 'voltage not mapped' : `${kv % 1 ? kv.toFixed(1) : kv} kV`);
+  const MODE_LABEL = { road: 'Road', rail: 'Railway', power: 'Transmission line', aeroway: 'Airport works', area: 'Building site', airport: 'Airport', hydropower: 'Hydropower project' };
+  const STATUS_LABEL = { construction: 'under construction', proposed: 'proposed' };
+  const haversineM = (a, b) => {
+    const R = 6371000, rad = x => x * Math.PI / 180, dLat = rad(b[0] - a[0]), dLon = rad(b[1] - a[1]);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+
+  /* Measures every mapped power line and substation against the site. */
+  function analysePower(pw, measure, method) {
+    const cfg = method.power;
+    const lines = pw.lines.map(l => ({ ...l, m: measure.toLine(l.coords) })).filter(l => l.m.distance <= cfg.searchM).sort((a, b) => a.m.distance - b.m.distance);
+    const trans = lines.filter(l => cfg.transmissionKinds.includes(l.kind) && !l.underground);
+    const inside = trans.filter(l => l.m.distance <= corridorHalf(method, l.kv));
+    const corr = inside.sort((a, b) => (b.kv || 0) - (a.kv || 0))[0] || null;
+    const caution = trans.find(l => l.m.distance <= cfg.cautionM && (l.kv == null || l.kv >= cfg.cautionMinKv)) || null;
+    const pts = pw.points.map(p => ({ ...p, m: measure.toPoint(p.coord, false) })).filter(p => p.m.distance <= cfg.searchM);
+    const subs = pts.filter(p => p.kind === 'substation').sort((a, b) => a.m.distance - b.m.distance);
+    const plants = pts.filter(p => p.kind === 'plant').sort((a, b) => a.m.distance - b.m.distance);
+    const pick = l => l && ({ d: l.m.distance, kv: l.kv, name: l.name, direction: l.m.direction, kind: l.kind, halfWidthM: corridorHalf(method, l.kv) });
+    return {
+      lines, trans, subs, plants,
+      profile: {
+        searchedM: cfg.searchM, count: lines.length,
+        nearest: pick(lines[0]), nearestTransmission: pick(trans[0]),
+        corridor: pick(corr), caution: corr ? null : pick(caution),
+        substation: subs[0] ? { d: subs[0].m.distance, name: subs[0].name, kv: subs[0].kv } : null
+      }
+    };
+  }
+
+  function powerResult(a, pw, method) {
+    const cfg = method.power, p = a.profile;
+    const lineText = l => `${fmtD(l.m.distance)}${l.m.distance >= 1 ? ` to the ${l.m.direction}` : ''} · ${kvLabel(l.kv)}${l.kind === 'minor_line' ? ' distribution line' : l.kind === 'cable' ? ' cable' : ''}${l.name ? ` · ${l.name}` : ''}`;
+    const facts = [];
+    facts.push({ label: 'Nearest transmission line', value: a.trans[0] ? lineText(a.trans[0]) : `None mapped within ${fmtD(cfg.searchM)}`, note: a.trans[0] ? `Right-of-way assumed ${corridorHalf(method, a.trans[0].kv) * 2} m wide (${corridorHalf(method, a.trans[0].kv)} m each side of the line), provisional: confirm with the Nepal Electricity Authority.` : '' });
+    const dist = a.lines.find(l => !a.trans.includes(l));
+    facts.push({ label: 'Nearest distribution line or cable', value: dist ? lineText(dist) : `None mapped within ${fmtD(cfg.searchM)}` });
+    facts.push({ label: 'Nearest substation', value: a.subs[0] ? `${fmtD(a.subs[0].m.distance)} to the ${a.subs[0].m.direction}${a.subs[0].kv ? ` · ${kvLabel(a.subs[0].kv)}` : ''}${a.subs[0].name ? ` · ${a.subs[0].name}` : ''}` : `None mapped within ${fmtD(cfg.searchM)}` });
+    if (a.plants[0]) facts.push({ label: 'Nearest power plant', value: `${fmtD(a.plants[0].m.distance)} to the ${a.plants[0].m.direction}${a.plants[0].source ? ` · ${a.plants[0].source}` : ''}${a.plants[0].name ? ` · ${a.plants[0].name}` : ''}` });
+    const observations = [];
+    if (p.corridor) observations.push(`The site is inside the assumed right-of-way of a ${kvLabel(p.corridor.kv)} line${p.corridor.name ? ` (${p.corridor.name})` : ''}: building is normally restricted here.`);
+    else if (p.caution) observations.push(`A ${kvLabel(p.caution.kv)} line passes ${fmtD(p.caution.d)} away. Outside the right-of-way, but check safety clearances, noise and resale effects.`);
+    return {
+      status: lines0(a) ? 'available' : 'none-found',
+      basis: 'OpenStreetMap power lines',
+      summary: p.corridor ? `The site lies within the right-of-way of a ${kvLabel(p.corridor.kv)} transmission line.`
+        : a.trans[0] ? `The nearest mapped transmission line is ${fmtD(a.trans[0].m.distance)} away (${kvLabel(a.trans[0].kv)}).`
+        : `No transmission line is mapped within ${fmtD(cfg.searchM)}.${a.lines.length ? ' Distribution lines are mapped nearby.' : ''}`,
+      facts, observations,
+      evidence: [{ label: 'OpenStreetMap power lines', detail: `© OpenStreetMap contributors (ODbL), power=line, minor_line, cable, substation, plant · loaded via ${pw.via}`, url: 'https://www.openstreetmap.org/copyright', connected: true }],
+      resolution: 'Line positions are approximate and many lines (especially distribution) are unmapped. Voltage is often missing; unknown-voltage lines use a 132 kV-width corridor. The right-of-way widths are provisional.'
+    };
+  }
+  const lines0 = a => a.lines.length || a.subs.length || a.plants.length;
+
+  /* Planned / under-construction features (OSM) and the national register, measured against the site. */
+  function analyseFuture(fut, reg, site, measure, method) {
+    const cfg = method.future;
+    const items = [];
+    fut.features.forEach(f => {
+      let m;
+      if (f.area) m = measure.toArea(f.coords.slice(0, -1));
+      else if (f.coords.length > 1) m = measure.toLine(f.coords);
+      else return;
+      if (m.distance > cfg.searchM) return;
+      const foot = cfg.footprintM[f.mode] != null ? cfg.footprintM[f.mode] : 0;
+      items.push({ source: 'osm', mode: f.mode, status: f.status, what: f.what, name: f.name, ref: f.ref, opening: f.opening, d: m.distance, direction: m.direction, inFootprint: m.distance <= foot, footprintM: foot });
+    });
+    const registered = (reg.projects || []).map(p => {
+      const d = haversineM(site, [p.lat, p.lon]);
+      return { source: 'register', mode: p.type, status: p.status, what: '', name: p.name, d, direction: TS.analysis.terrain.compass((Math.atan2((p.lon - site[1]) * Math.cos(site[0] * Math.PI / 180), p.lat - site[0]) * 180 / Math.PI + 360) % 360), summary: p.summary, url: p.source, checked: p.checked, radiusKm: p.radiusKm || 0, inFootprint: false, inInfluence: d <= (p.radiusKm || 0) * 1000, precision: p.precision };
+    }).filter(p => p.d <= cfg.registerAlertKm * 1000 || p.inInfluence);
+    return items.concat(registered).sort((a, b) => a.d - b.d);
+  }
+  const futureLabel = i => (i.source === 'register' ? i.name : `${MODE_LABEL[i.mode] || 'Project'} ${STATUS_LABEL[i.status] || i.status}${i.what ? ` (${i.what})` : ''}${i.name ? ` · ${i.name}` : i.ref ? ` · ${i.ref}` : ''}`);
+
+  function futureResult(items, fut, method) {
+    const facts = items.slice(0, 10).map(i => ({
+      label: futureLabel(i),
+      value: `${i.inFootprint ? 'within the footprint' : i.inInfluence ? `inside its likely area of influence (${fmtD(i.d)} to the ${i.direction})` : `${fmtD(i.d)} to the ${i.direction}`}${i.opening ? ` · due ${i.opening}` : ''}`,
+      note: i.source === 'register' ? `${i.summary} Location approximate; status checked ${i.checked || 'unknown'}.` : (i.status === 'proposed' ? 'Proposed in OpenStreetMap: may never be built.' : '')
+    }));
+    return {
+      status: items.length ? 'available' : 'none-found',
+      basis: 'OpenStreetMap lifecycle tags and the TerraScope project register',
+      summary: items.length
+        ? `${items.length} planned or under-construction item${items.length > 1 ? 's' : ''} found nearby; the closest is ${futureLabel(items[0]).toLowerCase()}, ${items[0].inFootprint ? 'covering the site' : `${fmtD(items[0].d)} away`}.`
+        : `No planned or under-construction project is mapped within ${fmtD(method.future.searchM)} (national register: ${method.future.registerAlertKm} km). Absence does not mean nothing is planned: most plans are not mapped.`,
+      facts, observations: [],
+      evidence: [
+        { label: 'OpenStreetMap planned and under-construction features', detail: `© OpenStreetMap contributors (ODbL), highway/railway/power/aeroway=construction|proposed, landuse=construction · loaded via ${fut.via}`, url: 'https://www.openstreetmap.org/copyright', connected: true },
+        { label: 'TerraScope project register', detail: 'Hand-kept list of major projects (data/projects.json); locations approximate, statuses change often.', connected: true }
+      ],
+      resolution: 'OpenStreetMap only shows projects a mapper has drawn; the register covers a few major ones. Confirm any plan with the municipality, Department of Roads or the project office.'
+    };
+  }
+
   function mapContext(osm, measure, inc, method) {
     if (!osm && !inc) return null;
     const points = [];
@@ -470,7 +574,7 @@
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
     const steps = ['Locating the site', 'Loading terrain, hazard, soil and map data', 'Searching a wider area', 'Measuring distances and slopes', 'Scoring suitability'];
-    const label = 'Public data: OpenStreetMap, Terrain Tiles, landslide maps, BIPAD, NARC soil, SoilGrids';
+    const label = 'Public data: OpenStreetMap (incl. power lines and planned projects), Terrain Tiles, landslide maps, BIPAD, NARC soil, SoilGrids';
     return {
       id: 'public', label, isLive: true, steps, method,
       async screen(request) {
@@ -486,7 +590,8 @@
         }
         progress({ step: 1, total: steps.length, label: steps[1] });
         let pass2 = false;
-        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes, luRes] = await Promise.allSettled([
+        const infra = TS.sources.infrastructure;
+        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes, luRes, powerRes, futureRes, regRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
@@ -499,7 +604,10 @@
           method.incidents ? TS.sources.bipad.fetchIncidents(site[0], site[1], method.incidents) : Promise.reject(new Error('Not configured.')),
           method.soil ? TS.sources.soil.fetchSoil(site[0], site[1], method.soil) : Promise.reject(new Error('Not configured.')),
           method.soilgrids ? TS.sources.soilgrids.fetchSoilGrids(site[0], site[1], method.soilgrids) : Promise.reject(new Error('Not configured.')),
-          TS.sources.overpass.fetchLandUse(site[0], site[1])
+          TS.sources.overpass.fetchLandUse(site[0], site[1]),
+          infra.load('power', infra.boundsAround(site[0], site[1], method.power.searchM)),
+          infra.load('future', infra.boundsAround(site[0], site[1], method.future.searchM)),
+          infra.register()
         ]);
         progress({ step: 3, total: steps.length, label: steps[3] });
 
@@ -534,13 +642,29 @@
         categories.hazards = inc ? incidentResult(inc, method) : unavailable(incRes.reason, 'BIPAD incident records');
         categories.soil = soilResult(soilRes, sgRes);
 
+        let powerA = null, futureItems = null;
+        if (powerRes.status === 'fulfilled') {
+          powerA = analysePower(powerRes.value, measure, method);
+          categories.power = powerResult(powerA, powerRes.value, method);
+        } else categories.power = unavailable(powerRes.reason, 'Power line data');
+        if (futureRes.status === 'fulfilled') {
+          futureItems = analyseFuture(futureRes.value, regRes.status === 'fulfilled' ? regRes.value : { projects: [] }, site, measure, method);
+          categories.future = futureResult(futureItems, futureRes.value, method);
+        } else categories.future = unavailable(futureRes.reason, 'Planned project data');
+
         progress({ step: 4, total: steps.length, label: steps[4] });
-        const settled = { dem: demRes, osm: osmRes, landslide: lsRes, incidents: incRes, narc: soilRes, soilgrids: sgRes, landuse: luRes };
+        const settled = { dem: demRes, osm: osmRes, landslide: lsRes, incidents: incRes, narc: soilRes, soilgrids: sgRes, landuse: luRes, power: powerRes, future: futureRes };
         return {
           provider: { id: 'public', label, isLive: true, methodVersion: method.version, methodReviewedBy: method.reviewedBy },
           categories,
-          profile: buildProfile({ site, outline, terrain, dem, osm, measure, settled, method }),
-          context: mapContext(osm, measure, inc, method)
+          profile: Object.assign(buildProfile({ site, outline, terrain, dem, osm, measure, settled, method }), {
+            power: powerA ? powerA.profile : null,
+            future: futureItems ? { searchedM: method.future.searchM, items: futureItems.map(i => ({ source: i.source, mode: i.mode, status: i.status, label: futureLabel(i), d: i.d, inFootprint: i.inFootprint, inInfluence: !!i.inInfluence, footprintM: i.footprintM })) } : null
+          }),
+          context: Object.assign(mapContext(osm, measure, inc, method) || { lines: [], areas: [], points: [] }, {
+            power: powerA ? powerA.lines.map(l => ({ coords: l.coords, kv: l.kv, name: l.name })) : [],
+            future: futureRes.status === 'fulfilled' ? futureRes.value.features.map(f => ({ coords: f.coords, mode: f.mode, status: f.status, area: f.area })) : []
+          })
         };
       }
     };

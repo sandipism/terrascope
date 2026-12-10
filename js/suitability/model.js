@@ -17,7 +17,7 @@
   const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // METEOR classes Very low … Very high
 
   TS.suitabilityModel = {
-    version: '2.1-draft',
+    version: '2.2-draft',
 
     uses: [
       { id: 'residential', label: 'Residential', long: 'Residential development' },
@@ -146,6 +146,10 @@
       inChannel: 10,                                                         // site on/at a mapped channel and < 2 m above it
       protectedArea: { residential: 10, commercial: 10, industrial: 5, agricultural: 25 },
       steepSlope: { thresholdDeg: 35, residential: 15, commercial: 15, industrial: 10, agricultural: 25 },
+      // Inside a transmission-line right-of-way (provisional widths in method.js): building is normally barred.
+      powerCorridor: { residential: 30, commercial: 30, industrial: 40, agricultural: 70 },
+      // On the footprint of a planned or under-construction road, railway, line or building site: acquisition likely.
+      plannedFootprint: { residential: 35, commercial: 35, industrial: 35, agricultural: 50 },
       waterBody: 5,
       builtUpForAgriculture: 35,                                             // mapped residential/commercial/industrial land
       residentialForIndustry: 45                                             // mapped residential area: zoning and nuisance conflicts

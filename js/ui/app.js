@@ -42,7 +42,7 @@
         <p class="ts-kicker">Base map</p>
         <div class="ts-seg">${cfg.basemaps.map((b, i) => `<button type="button" data-basemap="${b.id}" aria-pressed="${i === 0}">${esc(b.label)}</button>`).join('')}</div>
         <p class="ts-kicker">Overlays</p>
-        ${cfg.overlays.map(o => `<label class="ts-check${o.needsAnalysis ? ' needs-analysis' : ''}"><input type="checkbox" data-overlay="${o.id}" ${o.kind === 'context' ? 'checked' : ''}><span>${esc(o.label)}${o.needsAnalysis ? '<small>after analysis</small>' : ''}</span></label>`).join('')}
+        ${cfg.overlays.map(o => `<label class="ts-check${o.needsAnalysis ? ' needs-analysis' : ''}"><input type="checkbox" data-overlay="${o.id}" ${o.kind === 'context' ? 'checked' : ''}><span>${esc(o.label)}${o.needsAnalysis ? '<small>after analysis</small>' : o.minZoom ? '<small>appears when zoomed in</small>' : ''}</span></label>`).join('')}
         <div class="ts-legend" data-ref="legend" hidden></div>
         ${cfg.unavailableOverlays.map(t => `<p class="ts-note">${esc(t)}</p>`).join('')}
       </div>
@@ -81,7 +81,7 @@
     cfg.overlays.forEach(o => {
       overlayLayers[o.id] = o.kind === 'tiles'
         ? L.tileLayer(o.url, { pane: 'ts-hazard', opacity: o.opacity, maxNativeZoom: o.maxNativeZoom, maxZoom: 20, attribution: o.attribution })
-        : L.layerGroup().addTo(map);
+        : (o.kind === 'infra' || o.kind === 'register') ? L.layerGroup() : L.layerGroup().addTo(map);
     });
 
     const pin = L.marker([0, 0], { icon: L.divIcon({ className: 'ts-pin', html: '<span></span>', iconSize: [30, 30], iconAnchor: [15, 15] }), draggable: true, pane: 'ts-site', keyboard: true, title: 'Site (drag to adjust)' });
@@ -200,6 +200,51 @@
       });
     }
 
+    /* ---------- power lines, planned projects and the project register (drawn for the visible map) ---------- */
+    const kvColor = kv => { const b = TS.method.power.voltageBands.find(([min]) => kv != null && kv >= min); return b ? b[1] : '#adb5bd'; };
+    const safeUrl = u => (/^https?:\/\//.test(u || '') ? u : '');
+    const infraSeq = {};
+    async function refreshInfra(id) {
+      const o = cfg.overlays.find(x => x.id === id), group = overlayLayers[id];
+      if (!o || !map.hasLayer(group)) return;
+      const seq = infraSeq[id] = (infraSeq[id] || 0) + 1;
+      if (o.kind === 'register') {
+        if (group.getLayers().length) return;
+        const reg = await TS.sources.infrastructure.register();
+        if (seq !== infraSeq[id]) return;
+        (reg.projects || []).forEach(p => {
+          const col = p.status === 'proposed' ? '#1c7ed6' : '#e8590c';
+          L.circle([p.lat, p.lon], { pane: 'ts-context', radius: (p.radiusKm || 0) * 1000, color: col, weight: 1.5, dashArray: '6 5', fillColor: col, fillOpacity: 0.1, interactive: false }).addTo(group);
+          L.circleMarker([p.lat, p.lon], { pane: 'ts-context', radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 })
+            .bindPopup(`<strong>${esc(p.name)}</strong><br>${esc(p.status)} · location ${esc(p.precision || 'approximate')}<br>${esc(p.summary)}<br><small>Checked ${esc(p.checked || '')}${safeUrl(p.source) ? ` · <a href="${esc(safeUrl(p.source))}" target="_blank" rel="noopener">source</a>` : ''}</small>`).addTo(group);
+        });
+        return;
+      }
+      if (map.getZoom() < o.minZoom) { group.clearLayers(); return; }
+      const b = map.getBounds(), bounds = { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() };
+      let data;
+      try { data = await TS.sources.infrastructure.load(o.id === 'power' ? 'power' : 'future', bounds); }
+      catch (e) { if (seq === infraSeq[id]) toast(`${o.label}: data could not be loaded right now.`); return; }
+      if (seq !== infraSeq[id] || !map.hasLayer(group)) return;
+      group.clearLayers();
+      if (o.id === 'power') {
+        data.lines.forEach(l => L.polyline(l.coords, { pane: 'ts-context', color: kvColor(l.kv), weight: l.kv >= 132 ? 3.5 : l.kind === 'minor_line' ? 1.5 : 2.5, opacity: 0.9, dashArray: l.underground ? '3 5' : null })
+          .bindTooltip(esc(`${l.kv == null ? 'Power line' : l.kv + ' kV line'}${l.name ? ' · ' + l.name : ''}${l.operator ? ' · ' + l.operator : ''}`), { sticky: true }).addTo(group));
+        data.points.forEach(p => L.circleMarker(p.coord, { pane: 'ts-context', radius: p.kind === 'substation' ? 6 : 5, color: '#111', weight: 1.5, fillColor: p.kind === 'substation' ? '#ffd43b' : '#74c0fc', fillOpacity: 1 })
+          .bindTooltip(esc(`${p.kind === 'substation' ? 'Substation' : 'Power plant'}${p.name ? ': ' + p.name : ''}${p.kv ? ' · ' + p.kv + ' kV' : ''}${p.source ? ' · ' + p.source : ''}`), { direction: 'top' }).addTo(group));
+      } else {
+        const MODE = { road: 'Road', rail: 'Railway', power: 'Power line', aeroway: 'Airport works', area: 'Building site' };
+        data.features.forEach(f => {
+          const col = f.status === 'proposed' ? '#1c7ed6' : '#e8590c';
+          const tip = esc(`${MODE[f.mode] || 'Project'} ${f.status === 'proposed' ? 'proposed' : 'under construction'}${f.what ? ' (' + f.what + ')' : ''}${f.name ? ' · ' + f.name : ''}${f.opening ? ' · due ' + f.opening : ''}`);
+          (f.area ? L.polygon(f.coords, { pane: 'ts-context', color: col, weight: 2, dashArray: '4 4', fillColor: col, fillOpacity: 0.18 })
+            : L.polyline(f.coords, { pane: 'ts-context', color: col, weight: 4, opacity: 0.9, dashArray: f.status === 'proposed' ? '2 8' : '10 6', lineCap: 'round' })).bindTooltip(tip, { sticky: true }).addTo(group);
+        });
+      }
+    }
+    let infraTimer;
+    map.on('moveend', () => { clearTimeout(infraTimer); infraTimer = setTimeout(() => cfg.overlays.filter(o => o.kind === 'infra').forEach(o => refreshInfra(o.id)), 350); });
+
     /* ---------- analysis ---------- */
     async function analyze() {
       if (!state.site || state.busy) return;
@@ -299,11 +344,15 @@
       const layer = overlayLayers[id];
       if (e.target.checked) layer.addTo(map); else map.removeLayer(layer);
       const o = cfg.overlays.find(x => x.id === id);
-      if (o.legend) {
-        const lg = ref('legend');
-        lg.hidden = !e.target.checked;
-        lg.innerHTML = `<p>${esc(o.label)}</p>${o.legend.map(([t, c]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}`;
+      if (e.target.checked && (o.kind === 'infra' || o.kind === 'register')) {
+        if (o.minZoom && map.getZoom() < o.minZoom) toast(`Zoom in to see ${o.label.toLowerCase()} (zoom ${o.minZoom} or closer).`);
+        refreshInfra(id);
       }
+      // One legend block per ticked overlay that has one.
+      const lg = ref('legend');
+      const shown = cfg.overlays.filter(x => x.legend && map.hasLayer(overlayLayers[x.id]));
+      lg.hidden = !shown.length;
+      lg.innerHTML = shown.map(x => `<p>${esc(x.label)}</p>${x.legend.map(([t, c]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}`).join('');
     });
     root.addEventListener('keydown', e => {
       if (e.key === 'Escape') { if (state.sketch) { state.sketch = null; renderSketch(); } else closeLayers(); }

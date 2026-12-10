@@ -399,5 +399,5 @@
   }
 
   TS.sources = TS.sources || {};
-  TS.sources.overpass = { fetchLandUse, mergeFilters, DEFAULT_ENDPOINT, DEFAULT_ENDPOINTS, fetchContext, buildQuery, buildQueries, parse, compileFilter, facilityItems };
+  TS.sources.overpass = { runQuery, fetchLandUse, mergeFilters, DEFAULT_ENDPOINT, DEFAULT_ENDPOINTS, fetchContext, buildQuery, buildQueries, parse, compileFilter, facilityItems };
 })(window.TerraScope = window.TerraScope || {});

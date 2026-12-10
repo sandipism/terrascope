@@ -184,6 +184,9 @@
     if (shared.landslide && shared.landslide.worst === 4) caps.push({ cap: c.veryHighLandslide[use], reason: 'Very high landslide susceptibility at the site' });
     if (shared.flood && shared.flood.inChannel) caps.push({ cap: c.inChannel, reason: 'Site is at a mapped river or stream channel' });
     if (P.landuse && P.landuse.protectedArea) caps.push({ cap: c.protectedArea[use], reason: `Inside ${P.landuse.protectedArea.name} (protected area): legal restrictions likely` });
+    if (P.power && P.power.corridor) caps.push({ cap: c.powerCorridor[use], reason: `Inside the right-of-way of a ${P.power.corridor.kv == null ? 'transmission' : P.power.corridor.kv + ' kV'} line: building restricted` });
+    const onProject = P.future && P.future.items.find(i => i.inFootprint);
+    if (onProject) caps.push({ cap: c.plannedFootprint[use], reason: `On the footprint of a planned or under-construction project (${onProject.label}): acquisition or restrictions likely` });
     if (P.terrain && P.terrain.slopeMedian > c.steepSlope.thresholdDeg) caps.push({ cap: c.steepSlope[use], reason: `Very steep ground (typical slope ${P.terrain.slopeMedian.toFixed(0)}°)` });
     if (P.landuse && /^(water|glacier)$/.test(P.landuse.natural || '')) caps.push({ cap: c.waterBody, reason: `Site is mapped as ${P.landuse.natural}` });
     if (use === 'industrial' && P.landuse && P.landuse.landuse === 'residential') {
@@ -232,6 +235,14 @@
       });
     }
     if (P.landuse && P.landuse.protectedArea) w.push({ level: 'critical', text: `Inside ${P.landuse.protectedArea.name}: check legal restrictions` });
+    if (P.power && P.power.corridor) w.push({ level: 'critical', text: `Inside the right-of-way of a ${P.power.corridor.kv == null ? '' : P.power.corridor.kv + ' kV '}transmission line: check with the Nepal Electricity Authority` });
+    else if (P.power && P.power.caution) w.push({ level: 'caution', text: `${P.power.caution.kv == null ? 'High-voltage' : P.power.caution.kv + ' kV'} line ${Math.round(P.power.caution.d)} m away` });
+    if (P.future) {
+      const on = P.future.items.filter(i => i.inFootprint), near = P.future.items.filter(i => !i.inFootprint && i.d <= 2000);
+      on.slice(0, 2).forEach(i => w.push({ level: 'critical', text: `On the footprint of a planned project: ${i.label}` }));
+      near.filter(i => !i.inInfluence).slice(0, 2).forEach(i => w.push({ level: 'caution', text: `Planned change nearby: ${i.label}, ${i.d < 1000 ? Math.round(i.d / 10) * 10 + ' m' : (i.d / 1000).toFixed(1) + ' km'} away` }));
+      P.future.items.filter(i => i.inInfluence).slice(0, 2).forEach(i => w.push({ level: 'caution', text: `In the area a major project could change: ${i.label} (${(i.d / 1000).toFixed(1)} km away, location approximate)` }));
+    }
     if (P.terrain && P.terrain.slopeMedian > 30) w.push({ level: 'caution', text: `Steep ground (typical slope ${P.terrain.slopeMedian.toFixed(0)}°)` });
     if (!L) w.push({ level: 'caution', text: 'Landslide data unavailable: hazard not fully assessed' });
     w.push({ level: 'info', text: 'Nepal is a high-seismic country: build to the National Building Code' });
@@ -241,7 +252,8 @@
   const SOURCE_LABELS = {
     dem: 'Elevation & slope (Terrain Tiles, ~30 m)', landslide: 'Landslide susceptibility (METEOR, ~90 m)',
     osm: 'Roads, waterways, amenities (OpenStreetMap)', incidents: 'Disaster records (BIPAD)',
-    soilgrids: 'Soil properties (SoilGrids, 250 m)', narc: 'Soil fertility (NARC, cropland only)', landuse: 'Land use & protected areas (OpenStreetMap)'
+    soilgrids: 'Soil properties (SoilGrids, 250 m)', narc: 'Soil fertility (NARC, cropland only)', landuse: 'Land use & protected areas (OpenStreetMap)',
+    power: 'Transmission lines & substations (OpenStreetMap)', future: 'Planned & under-construction projects'
   };
   function coverage(P) {
     return Object.entries(SOURCE_LABELS).map(([k, label]) => {
@@ -251,6 +263,8 @@
       if (st === 'ok' && k === 'narc' && !P.soil.narc) { status = 'none'; note = 'Not cropland'; }
       if (st === 'ok' && k === 'soilgrids' && !P.soil.sg) { status = 'none'; note = 'No modelled cell nearby'; }
       if (st === 'ok' && k === 'landuse' && !(P.landuse && P.landuse.mapped)) { status = 'none'; note = 'Nothing mapped at the site'; }
+      if (st === 'ok' && k === 'power' && !(P.power && P.power.count)) { status = 'none'; note = 'No lines mapped nearby'; }
+      if (st === 'ok' && k === 'future' && !(P.future && P.future.items.length)) { status = 'none'; note = 'No planned projects mapped nearby'; }
       return { id: k, label, status, note };
     });
   }

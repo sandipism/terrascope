@@ -115,6 +115,23 @@
     return hits.sort((a, b) => a.area - b.area).map(h => h.tags);
   }
 
+  /* Power ('pw') and planned-project ('fp') tiles inside a bounding box {s, w, n, e}. Resolves with a list of
+     tile payloads, or null when this build has no such files (then use Overpass). */
+  const layerCache = new Map();
+  async function layer(kind, b, dataBase) {
+    const meta = await ready(dataBase);
+    if (!meta || !meta[kind === 'pw' ? 'power' : 'future']) return null;
+    const T = 0.1, jobs = [];
+    for (let ix = Math.floor(b.w / T); ix <= Math.floor(b.e / T); ix++)
+      for (let iy = Math.floor(b.s / T); iy <= Math.floor(b.n / T); iy++) {
+        if (jobs.length >= 80) break;
+        const key = `${kind}/${ix}_${iy}`;
+        if (!layerCache.has(key)) layerCache.set(key, getJson(`${base}${key}.json`, { optional: true }).then(t => t || {}));
+        jobs.push(layerCache.get(key));
+      }
+    return Promise.all(jobs);
+  }
+
   TS.sources = TS.sources || {};
-  TS.sources.osmLocal = { ready, lines, points, landUseAt, polylineDistance };
+  TS.sources.osmLocal = { ready, lines, points, landUseAt, polylineDistance, layer };
 })(window.TerraScope = window.TerraScope || {});

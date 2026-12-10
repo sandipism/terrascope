@@ -1,0 +1,18 @@
+{
+  "asOf": "2026-12-10",
+  "note": "Hand-kept register of major planned and under-construction projects. Locations are approximate (several km) and statuses change often: confirm with the responsible agency before relying on an entry. Add entries with a verified source.",
+  "projects": [
+    {
+      "id": "nijgadh-airport", "name": "Nijgadh International Airport (proposed)", "type": "airport", "status": "proposed",
+      "lat": 27.17, "lon": 85.02, "radiusKm": 8, "precision": "approximate",
+      "summary": "Second international airport planned in Bara district. Still at the planning stage; the construction model and even the site have been under review.",
+      "source": "https://myrepublica.nagariknetwork.com/news/govt-seeks-strategic-partner-to-revive-nijgadh-international-airport-projec-79-49.html", "checked": "2026-12"
+    },
+    {
+      "id": "budhigandaki", "name": "Budhigandaki hydropower reservoir (proposed)", "type": "hydropower", "status": "proposed",
+      "lat": 28.06, "lon": 84.81, "radiusKm": 15, "precision": "approximate",
+      "summary": "About 1,200 MW storage project on the Budhi Gandaki between Dhading and Gorkha. Investment model approved in 2025; a large reservoir would flood valley land and require resettlement.",
+      "source": "https://kathmandupost.com/national/2025/11/27/investment-models-for-budhigandaki-upper-arun-hydel-projects-approved", "checked": "2026-12"
+    }
+  ]
+}

@@ -16,6 +16,12 @@ Object.values(m.facilities).flat().forEach(i => values(i.osm).forEach(([k, v]) =
   if (facKey[k]) need.push([facKey[k], v]);
   else if (!py.includes(`'${k}'`) || !py.includes(`'${v}'`)) need.push([k, v]);
 }));
+m.power.lineKinds.forEach(v => need.push(['POWER_LINE', v]));
+m.power.pointKinds.forEach(v => need.push(['POWER_POINT', v]));
+values(m.future.osm).forEach(([k, v]) => {
+  if (k === 'landuse') need.push(['FUTURE_LANDUSE', v]);
+  else { need.push(['FUTURE_KEYS', k]); need.push(['FUTURE_STATES', v]); }
+});
 const ov = fs.readFileSync(__dirname + '/../js/data/sources/overpass.js', 'utf8');
 const q = re => { const m = ov.match(re); return m ? m[1].split('|') : []; };
 q(/area\.a\["boundary"~"\^\(([^)]*)\)\$"\]/).forEach(v => need.push(['LU_BOUNDARY', v]));
