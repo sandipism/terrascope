@@ -54,3 +54,25 @@ possible through Google's official Map Tiles API with your own key (`googleMapsK
 - Added land use and protected areas (OpenStreetMap areas).
 - **Removed the WRRDC landslide map** (Earth Engine data could not be loaded). Landslide susceptibility
   now relies on METEOR (2020, ~90 m) only; this limitation is stated in the app and report.
+
+## Fast OpenStreetMap data (no Overpass)
+
+The public Overpass servers are shared and slow at peak times. TerraScope can instead read a
+pre-built copy of Nepal's OpenStreetMap data (roads, waterways, open spaces, facilities) as static
+files: one `facilities.json` plus small map tiles in `t/`. If the files are published it uses them
+(no Overpass calls for roads, water, open space or facilities, so results come back in about a
+second); if not, it falls back to Overpass automatically. Land-use and protected-area checks
+(`is_in`) still use Overpass.
+
+Build (needs `pip install osmium`; the extract is ~200 MB from download.geofabrik.de):
+
+```bash
+curl -L -o nepal.osm.pbf https://download.geofabrik.de/asia/nepal-latest.osm.pbf
+python3 tools/build_osm_data.py nepal.osm.pbf data/osm
+node tools/check-osm-data.js
+```
+
+`.github/workflows/osm-data.yml` does this monthly and publishes it to the `osm-data` branch. Either
+copy that branch's `data/osm` folder next to `index.html`, or set `osmData.base` in
+`js/data/method.js` to a CDN URL for it, e.g. `https://cdn.jsdelivr.net/gh/<owner>/terrascope@osm-data/data/osm/`
+(public repository). Keep the lists in `build_osm_data.py` in step with `method.js`; the check script enforces it.

@@ -292,7 +292,34 @@
     const pass2 = () => { if (!announced2) { announced2 = true; if (onPass) onPass(2); } };
     // Each branch starts on a different server, so no server gets more than the couple of
     // simultaneous requests public instances allow per user.
-    async function run(query, offset, budgetMs = QUERY_BUDGET_MS) {
+    /* Reads the pre-built static OSM files when they are published; null means "use Overpass". */
+    const localSource = TS.sources.osmLocal;
+    let localMeta;
+    async function viaLocal(kind, o) {
+      if (!localSource || localSource.disabled) return null;
+      try {
+        localMeta = localMeta || await localSource.ready(method.osmData && method.osmData.base);
+        if (!localMeta) return null;
+        let elements;
+        if (kind === 'lines') {
+          const rules = [];
+          if (o.roadsR) { const ok = new Set(method.roads.motorable); rules.push({ radius: o.roadsR, test: t => ok.has(t.highway) }); }
+          if (o.waterR) { const ok = new Set([].concat(...method.waterways.kinds.map(k => k.osm))); rules.push({ radius: o.waterR, test: t => ok.has(t.waterway) }); }
+          if (o.openR) { const fs = method.openSpace.osm.map(compileFilter); rules.push({ radius: o.openR, test: t => fs.some(fn => fn(t)) }); }
+          elements = await localSource.lines(lat, lon, rules);
+        } else {
+          elements = await localSource.points(lat, lon, o.facilities.map(f => ({ radius: f.radius, test: t => f.match.some(fn => fn(t)) })));
+        }
+        if (!elements) return null;
+        const ts = localMeta.osmTimestamp && !/^1970/.test(localMeta.osmTimestamp) ? localMeta.osmTimestamp : localMeta.built;
+        return { json: { elements, osm3s: { timestamp_osm_base: ts } }, endpoint: 'https://terrascope-static-data/' };
+      } catch (e) { return null; }
+    }
+    async function run(kind, o, offset, budgetMs = QUERY_BUDGET_MS) {
+      const local = await viaLocal(kind, o);
+      if (local) { used.add('static OSM extract'); return parse(local.json, method, items); }
+      const query = buildQueries(lat, lon, o, method)[0];
+      if (!query) return parse({ elements: [] }, method, items);
       const { json, endpoint: ep } = await runQuery(query, list, onStatus, { offset, budgetMs });
       used.add(hostOf(ep));
       return parse(json, method, items);
@@ -302,8 +329,7 @@
     const minOpen = hasOpen ? method.openSpace.minAreaM2 : 0;
 
     async function linesBranch() {
-      const q1 = buildQueries(lat, lon, { ...none, roadsR: method.roads.radii[0], waterR: method.waterways.radii[0], openR: hasOpen ? method.openSpace.radii[0] : 0 }, method)[0];
-      const first = await run(q1, 0);
+      const first = await run('lines', { ...none, roadsR: method.roads.radii[0], waterR: method.waterways.radii[0], openR: hasOpen ? method.openSpace.radii[0] : 0 }, 0);
       first.openSpaces = first.openSpaces.filter(o => o.area >= minOpen);
       const searched = { roads: method.roads.radii[0], waterways: method.waterways.radii[0], openSpaces: hasOpen ? method.openSpace.radii[0] : 0 };
       const needRoads = !first.roads.length && method.roads.radii[1];
@@ -311,9 +337,9 @@
       const needOpen = hasOpen && !first.openSpaces.length && method.openSpace.radii[1];
       if (needRoads || needWater || needOpen) {
         pass2();
-        const second = await run(buildQueries(lat, lon, {
+        const second = await run('lines', {
           ...none, roadsR: needRoads ? method.roads.radii[1] : 0, waterR: needWater ? method.waterways.radii[1] : 0, openR: needOpen ? method.openSpace.radii[1] : 0
-        }, method)[0], 0, 25000);
+        }, 0, 25000);
         if (needRoads) { first.roads = second.roads; searched.roads = method.roads.radii[1]; }
         if (needWater) { first.waterways = second.waterways; searched.waterways = method.waterways.radii[1]; }
         if (needOpen) { first.openSpaces = second.openSpaces.filter(o => o.area >= minOpen); searched.openSpaces = method.openSpace.radii[1]; }
@@ -322,14 +348,13 @@
     }
 
     async function facilitiesBranch() {
-      const q1 = buildQueries(lat, lon, { ...none, facilities: items.map(i => ({ ...i, radius: i.radii[0] })) }, method)[0];
-      const first = q1 ? await run(q1, 1) : parse({ elements: [] }, method, items);
+      const first = await run('points', { ...none, facilities: items.map(i => ({ ...i, radius: i.radii[0] })) }, 1);
       const searched = {};
       items.forEach(i => { searched[i.id] = i.radii[0]; });
       const needItems = items.filter(i => !first.facilities[i.id].length && i.radii[1]);
       if (needItems.length) {
         pass2();
-        const second = await run(buildQueries(lat, lon, { ...none, facilities: needItems.map(i => ({ ...i, radius: i.radii[1] })) }, method)[0], 1, 25000);
+        const second = await run('points', { ...none, facilities: needItems.map(i => ({ ...i, radius: i.radii[1] })) }, 1, 25000);
         needItems.forEach(i => { first.facilities[i.id] = second.facilities[i.id]; searched[i.id] = i.radii[1]; });
       }
       return { first, searched };

@@ -16,6 +16,10 @@
     version: '2.0-draft',
     reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
 
+    /* Where the pre-built OpenStreetMap files live (see tools/build_osm_data.py). When they are
+       published, lookups use them and Overpass is only the fallback. Point `base` at a CDN if hosted elsewhere. */
+    osmData: { base: './data/osm/' },
+
     terrain: {
       // Terrain Tiles (Terrarium encoding), zoom 14 ≈ 8.5 m pixels at Nepal's latitude.
       // The underlying source data is coarser (see report evidence), so slope uses a wider kernel.
