@@ -1,0 +1,32 @@
+# Rebuilds the static OpenStreetMap files TerraScope reads (see tools/build_osm_data.py).
+# GitHub's runners can reach Geofabrik. The result is force-pushed to a single-commit `osm-data`
+# branch so the repository history does not grow. Host that branch's data/osm folder with the site,
+# or point osmData.base in js/data/method.js at it through a CDN (see README).
+name: Build OpenStreetMap data
+on:
+  schedule: [{ cron: '17 3 1 * *' }]   # monthly
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install osmium
+      - run: node tools/check-osm-data.js
+      - name: Download and build Nepal
+        run: |
+          curl -fL --retry 4 -o nepal.osm.pbf https://download.geofabrik.de/asia/nepal-latest.osm.pbf
+          python3 tools/build_osm_data.py nepal.osm.pbf out/data/osm
+          du -sh out/data/osm
+          echo "Data © OpenStreetMap contributors, ODbL. Built from Geofabrik nepal-latest." > out/data/osm/README.txt
+      - name: Publish to the osm-data branch
+        run: |
+          cd out
+          git init -q -b osm-data
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add -A; git commit -q -m "OSM data $(date -u +%F)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" osm-data

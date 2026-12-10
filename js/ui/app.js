@@ -210,13 +210,17 @@
       const site = { lat: state.site[0], lon: state.site[1] };
       TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: 0 });
       try {
-        const [result] = await Promise.all([
-          provider.screen({
-            site, boundary: state.outline ? { vertices: state.outline, isSample: false } : null,
-            onProgress: p => { if (seq === state.seq) TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: p.step, note: p.note }); }
-          }),
-          state.label ? Promise.resolve() : reverseGeocode(site).then(l => { if (seq === state.seq) state.label = l; })
-        ]);
+        // The place name is only a label: don't hold the results for it, fill it in when it arrives.
+        const labelled = state.label ? null : reverseGeocode(site).then(l => {
+          if (seq !== state.seq || !l) return;
+          state.label = l;
+          if (state.result) renderPanel();
+        });
+        const result = await provider.screen({
+          site, boundary: state.outline ? { vertices: state.outline, isSample: false } : null,
+          onProgress: p => { if (seq === state.seq) TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: p.step, note: p.note }); }
+        });
+        void labelled;
         if (seq !== state.seq) return;
         state.result = result;
         state.assessment = TS.suitability.assess(result.profile);
@@ -232,7 +236,7 @@
     }
     async function reverseGeocode({ lat, lon }) {
       try {
-        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=en&lat=${lat}&lon=${lon}`);
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=en&lat=${lat}&lon=${lon}`, { signal: AbortSignal.timeout(4000) });
         const j = await r.json();
         const a = j.address || {};
         return [a.suburb || a.village || a.town || a.city_district || a.neighbourhood, a.city || a.municipality || a.county].filter(Boolean).slice(0, 2).join(', ');

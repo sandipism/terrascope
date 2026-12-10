@@ -8,6 +8,7 @@
   /* Public Overpass instances, tried in order. A busy, failing or slow one is skipped. */
   const DEFAULT_ENDPOINTS = [
     'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass.private.coffee/api/interpreter'
   ];
@@ -81,22 +82,52 @@
      one has not answered after HEDGE_MS, the first good answer wins and the others are
      cancelled, and every query stops at an overall budget. */
   const ATTEMPT_TIMEOUT_MS = 20000;
-  const HEDGE_MS = 5000;
+  const HEDGE_MS = 3500;
   const QUERY_BUDGET_MS = 40000;
 
   /* Answers are kept for a while, so analysing the same site again (or a nearby re-run with the
      same query) does not wait for the servers again. */
   const CACHE_MS = 15 * 60 * 1000;
   const cache = new Map();
+  /* A second, longer-lived copy in localStorage survives reloads and new tabs. OSM roads, health posts
+     and rivers change slowly, so a few hours old is fine for a screening. Failures to store (private
+     mode, quota) are ignored. */
+  const STORE_MS = 6 * 60 * 60 * 1000;
+  const STORE_PREFIX = 'ts.ovp.';
+  const STORE_MAX = 12;
+  const hashKey = q => { let h = 2166136261; for (let i = 0; i < q.length; i++) { h ^= q.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + q.length.toString(36); };
+  function stored(query) {
+    try {
+      const raw = localStorage.getItem(STORE_PREFIX + hashKey(query));
+      if (!raw) return null;
+      const hit = JSON.parse(raw);
+      if (hit.q === query && Date.now() - hit.at < STORE_MS) return hit.value;
+      localStorage.removeItem(STORE_PREFIX + hashKey(query));
+    } catch (e) { /* storage unavailable or corrupt */ }
+    return null;
+  }
+  function store(query, value) {
+    try {
+      const mine = Object.keys(localStorage).filter(k => k.startsWith(STORE_PREFIX));
+      if (mine.length >= STORE_MAX) {
+        mine.map(k => { try { return [k, JSON.parse(localStorage.getItem(k)).at]; } catch (e) { return [k, 0]; } })
+          .sort((a, b) => a[1] - b[1]).slice(0, mine.length - STORE_MAX + 1).forEach(([k]) => localStorage.removeItem(k));
+      }
+      localStorage.setItem(STORE_PREFIX + hashKey(query), JSON.stringify({ q: query, at: Date.now(), value }));
+    } catch (e) { /* quota or private mode: memory cache still works */ }
+  }
   function cached(query) {
     const hit = cache.get(query);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
     if (hit) cache.delete(query);
+    const old = stored(query);
+    if (old) { cache.set(query, { at: Date.now(), value: old }); return old; }
     return null;
   }
   function remember(query, value) {
     cache.set(query, { at: Date.now(), value });
     if (cache.size > 40) cache.delete(cache.keys().next().value);
+    store(query, value);
   }
 
   /* Servers that failed recently are tried last for a few minutes, so one outage
@@ -248,58 +279,95 @@
   }
 
   /**
-   * Fetches roads, waterways and facilities around a point in up to two passes:
-   * a first search at the smaller radii, then one wider search only for what was not found.
+   * Fetches roads, waterways and facilities around a point. Two independent branches run in
+   * parallel (lines and areas; facility points). Each does a first search at the smaller radii and,
+   * only for what it did not find, one wider search that starts as soon as ITS first answer arrives,
+   * without waiting for the other branch.
    */
   async function fetchContext(lat, lon, method, { endpoint, endpoints, onPass, onStatus } = {}) {
     const items = facilityItems(method);
     const list = endpoints || (endpoint ? [endpoint].concat(DEFAULT_ENDPOINTS.filter(e => e !== endpoint)) : DEFAULT_ENDPOINTS);
     const used = new Set();
-    async function run(queries, budgetMs = QUERY_BUDGET_MS) {
-      // In parallel, each query starting on a different server, so no server gets more than
-      // the couple of simultaneous requests public instances allow per user.
-      const results = await Promise.all(queries.map((q, i) => runQuery(q, list, onStatus, { offset: i, budgetMs })));
-      const merged = { elements: [], osm3s: null };
-      results.forEach(({ json, endpoint: ep }) => {
-        used.add(hostOf(ep));
-        merged.elements.push(...(json.elements || []));
-        merged.osm3s = merged.osm3s || json.osm3s;
-      });
-      return merged;
+    let announced2 = false;
+    const pass2 = () => { if (!announced2) { announced2 = true; if (onPass) onPass(2); } };
+    // Each branch starts on a different server, so no server gets more than the couple of
+    // simultaneous requests public instances allow per user.
+    /* Reads the pre-built static OSM files when they are published; null means "use Overpass". */
+    const localSource = TS.sources.osmLocal;
+    let localMeta;
+    async function viaLocal(kind, o) {
+      if (!localSource || localSource.disabled) return null;
+      try {
+        localMeta = localMeta || await localSource.ready(method.osmData && method.osmData.base);
+        if (!localMeta) return null;
+        let elements;
+        if (kind === 'lines') {
+          const rules = [];
+          if (o.roadsR) { const ok = new Set(method.roads.motorable); rules.push({ radius: o.roadsR, test: t => ok.has(t.highway) }); }
+          if (o.waterR) { const ok = new Set([].concat(...method.waterways.kinds.map(k => k.osm))); rules.push({ radius: o.waterR, test: t => ok.has(t.waterway) }); }
+          if (o.openR) { const fs = method.openSpace.osm.map(compileFilter); rules.push({ radius: o.openR, test: t => fs.some(fn => fn(t)) }); }
+          elements = await localSource.lines(lat, lon, rules);
+        } else {
+          elements = await localSource.points(lat, lon, o.facilities.map(f => ({ radius: f.radius, test: t => f.match.some(fn => fn(t)) })));
+        }
+        if (!elements) return null;
+        const ts = localMeta.osmTimestamp && !/^1970/.test(localMeta.osmTimestamp) ? localMeta.osmTimestamp : localMeta.built;
+        return { json: { elements, osm3s: { timestamp_osm_base: ts } }, endpoint: 'https://terrascope-static-data/' };
+      } catch (e) { return null; }
     }
-    {
-      if (onPass) onPass(1);
-      const first = parse(await run(buildQueries(lat, lon, {
-        roadsR: method.roads.radii[0],
-        waterR: method.waterways.radii[0],
-        openR: method.openSpace ? method.openSpace.radii[0] : 0,
-        facilities: items.map(i => ({ ...i, radius: i.radii[0] }))
-      }, method)), method, items);
+    async function run(kind, o, offset, budgetMs = QUERY_BUDGET_MS) {
+      const local = await viaLocal(kind, o);
+      if (local) { used.add('static OSM extract'); return parse(local.json, method, items); }
+      const query = buildQueries(lat, lon, o, method)[0];
+      if (!query) return parse({ elements: [] }, method, items);
+      const { json, endpoint: ep } = await runQuery(query, list, onStatus, { offset, budgetMs });
+      used.add(hostOf(ep));
+      return parse(json, method, items);
+    }
+    const none = { roadsR: 0, waterR: 0, openR: 0, facilities: [] };
+    const hasOpen = !!method.openSpace;
+    const minOpen = hasOpen ? method.openSpace.minAreaM2 : 0;
 
-      const minOpen = method.openSpace ? method.openSpace.minAreaM2 : 0;
+    async function linesBranch() {
+      const first = await run('lines', { ...none, roadsR: method.roads.radii[0], waterR: method.waterways.radii[0], openR: hasOpen ? method.openSpace.radii[0] : 0 }, 0);
       first.openSpaces = first.openSpaces.filter(o => o.area >= minOpen);
-      const searched = { roads: method.roads.radii[0], waterways: method.waterways.radii[0], openSpaces: method.openSpace ? method.openSpace.radii[0] : 0 };
-      items.forEach(i => { searched[i.id] = i.radii[0]; });
-
+      const searched = { roads: method.roads.radii[0], waterways: method.waterways.radii[0], openSpaces: hasOpen ? method.openSpace.radii[0] : 0 };
       const needRoads = !first.roads.length && method.roads.radii[1];
       const needWater = !first.waterways.length && method.waterways.radii[1];
-      const needItems = items.filter(i => !first.facilities[i.id].length && i.radii[1]);
-      const needOpen = method.openSpace && !first.openSpaces.length && method.openSpace.radii[1];
-      if (needRoads || needWater || needOpen || needItems.length) {
-        if (onPass) onPass(2);
-        const second = parse(await run(buildQueries(lat, lon, {
-          roadsR: needRoads ? method.roads.radii[1] : 0,
-          waterR: needWater ? method.waterways.radii[1] : 0,
-          openR: needOpen ? method.openSpace.radii[1] : 0,
-          facilities: needItems.map(i => ({ ...i, radius: i.radii[1] }))
-        }, method), 25000), method, items);
+      const needOpen = hasOpen && !first.openSpaces.length && method.openSpace.radii[1];
+      if (needRoads || needWater || needOpen) {
+        pass2();
+        const second = await run('lines', {
+          ...none, roadsR: needRoads ? method.roads.radii[1] : 0, waterR: needWater ? method.waterways.radii[1] : 0, openR: needOpen ? method.openSpace.radii[1] : 0
+        }, 0, 25000);
         if (needRoads) { first.roads = second.roads; searched.roads = method.roads.radii[1]; }
         if (needWater) { first.waterways = second.waterways; searched.waterways = method.waterways.radii[1]; }
         if (needOpen) { first.openSpaces = second.openSpaces.filter(o => o.area >= minOpen); searched.openSpaces = method.openSpace.radii[1]; }
+      }
+      return { first, searched };
+    }
+
+    async function facilitiesBranch() {
+      const first = await run('points', { ...none, facilities: items.map(i => ({ ...i, radius: i.radii[0] })) }, 1);
+      const searched = {};
+      items.forEach(i => { searched[i.id] = i.radii[0]; });
+      const needItems = items.filter(i => !first.facilities[i.id].length && i.radii[1]);
+      if (needItems.length) {
+        pass2();
+        const second = await run('points', { ...none, facilities: needItems.map(i => ({ ...i, radius: i.radii[1] })) }, 1, 25000);
         needItems.forEach(i => { first.facilities[i.id] = second.facilities[i.id]; searched[i.id] = i.radii[1]; });
       }
-      return { ...first, items, searched, retrievedAt: new Date().toISOString(), servers: [...used] };
+      return { first, searched };
     }
+
+    if (onPass) onPass(1);
+    const [lines, fac] = await Promise.all([linesBranch(), facilitiesBranch()]);
+    return {
+      roads: lines.first.roads, waterways: lines.first.waterways, openSpaces: lines.first.openSpaces,
+      facilities: fac.first.facilities, items, searched: { ...lines.searched, ...fac.searched },
+      osmTimestamp: lines.first.osmTimestamp || fac.first.osmTimestamp,
+      retrievedAt: new Date().toISOString(), servers: [...used]
+    };
   }
 
   /* Land use and protected areas that contain the site point (OSM areas). Needs a server with
