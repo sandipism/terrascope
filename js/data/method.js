@@ -18,7 +18,7 @@
 
     /* Where the pre-built OpenStreetMap files live (see tools/build_osm_data.py). When they are
        published, lookups use them and Overpass is only the fallback. Point `base` at a CDN if hosted elsewhere. */
-    osmData: { base: './data/osm/' },
+    osmData: { base: 'https://cdn.jsdelivr.net/gh/sandipism/terrascope@osm-data/data/osm/' },
 
     terrain: {
       // Terrain Tiles (Terrarium encoding), zoom 14 ≈ 8.5 m pixels at Nepal's latitude.
