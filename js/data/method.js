@@ -13,12 +13,17 @@
   'use strict';
 
   TS.method = {
-    version: '2.4-draft',
+    version: '2.5-draft',
     reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
 
     /* Where the pre-built OpenStreetMap files live (see tools/build_osm_data.py). When they are
        published, lookups use them and Overpass is only the fallback. Point `base` at a CDN if hosted elsewhere. */
-    osmData: { base: 'https://cdn.jsdelivr.net/gh/sandipism/terrascope@osm-data/data/osm/' },
+    osmData: {
+      base: 'https://cdn.jsdelivr.net/gh/sandipism/terrascope@osm-data/data/osm/',
+      // Second copy of the same files, used for any file the first refuses. The data is larger than jsDelivr's
+      // 50 MB package limit, so jsDelivr sometimes answers 403 for a file it has not cached.
+      fallbacks: ['https://raw.githubusercontent.com/sandipism/terrascope/osm-data/data/osm/']
+    },
 
     terrain: {
       // Terrain Tiles (Terrarium encoding), zoom 14 ≈ 8.5 m pixels at Nepal's latitude.
@@ -85,6 +90,10 @@
 
     roads: {
       radii: [500, 3000],
+      // Main roads (tertiary or larger) are searched on their own when the first search finds none, so a
+      // village track nearby does not end the search. Should reach the end of curves.majorRoad (10 km).
+      majorRadii: [3000, 10000],
+      major: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'],
       // OSM highway values treated as roads a vehicle can normally use
       motorable: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
         'service', 'living_street', 'road', 'track',
@@ -139,45 +148,70 @@
       largeAreaM2: 2000  // areas at least this size are counted separately in the summary
     },
 
+    /* River-flood depth, 1-in-100-year: METEOR (Fathom), copied into data/flood (see its README).
+       Class order matters: 0 dry, 1–4 deeper, 5 permanent water. */
+    floodMap: {
+      tiles: './data/flood/{z}/{x}/{y}.png', tileSize: 512, maxZoom: 10,
+      nearbyM: 120, // about one cell of the source map: closer than this to a mapped flood is "at the edge"
+      classes: [
+        { label: 'No river flooding modelled' }, { label: 'under 0.5 m', rgb: [179, 229, 252] }, { label: '0.5–1 m', rgb: [79, 195, 247] },
+        { label: '1–2 m', rgb: [2, 136, 209] }, { label: 'over 2 m', rgb: [1, 87, 155] }, { label: 'permanent water', rgb: [120, 144, 156] }
+      ]
+    },
+
     /* Landslide susceptibility maps, read in order; the first readable map leads the summary.
-       Each map is a set of coloured XYZ tiles. Classes are read from the map's own legend colours,
-       so no class thresholds are invented here. A map with tiles: null is listed as not connected. */
+       The tiles are kept with the app (data/landslide, see its README for how the classes were derived).
+       Classes are read from the tile colours. A map with tiles: null is listed as not connected. */
     landslide: {
       surroundingsRadiusM: 500,
-      relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url=', // needed for METEOR, whose server sends a duplicated CORS header
       maps: [
         {
-          id: 'meteor-rain',
-          label: 'Rainfall-triggered landslide susceptibility (METEOR)',
-          shortLabel: 'METEOR rainfall',
-          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/rainfall-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
-          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'rainfall-triggered-landslide-susceptibility' },
-          maxZoom: 14,
+          id: 'durham-rain',
+          label: 'Rainfall-triggered landslide susceptibility (Durham University)',
+          shortLabel: 'Durham rainfall',
+          tiles: './data/landslide/durham/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
+          minNearbyShare: 0.03, // ignore stray steep pixels (river banks, embankments) on this finer map
           classes: [
             { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
             { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
           ],
-          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
-          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          citation: 'Kincey et al. (2024), National-scale rainfall-triggered landslide susceptibility in Nepal, Durham University and partners. Classes set by TerraScope.',
+          url: 'https://doi.org/10.5281/zenodo.8307964',
+          licence: 'CC BY 4.0',
+          resolution: '30 m model, stored here at about 60 m',
+          attribution: 'Landslide susceptibility: <a href="https://doi.org/10.5281/zenodo.8307964">Kincey et al. 2024</a> (CC BY 4.0)'
+        },
+        { // used only where the Durham map has no data (mostly flat ground) or cannot be read
+          id: 'meteor-rain',
+          label: 'Rainfall-triggered landslide susceptibility (METEOR)',
+          shortLabel: 'METEOR rainfall',
+          tiles: './data/landslide/rain/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
+          classes: [
+            { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
+            { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
+          ],
+          citation: 'METEOR project, British Geological Survey (Dashwood & Ciurean, 2020), Nepal landslide susceptibility.',
+          url: 'https://doi.org/10.5281/zenodo.18891753',
           licence: 'ODbL',
-          resolution: 'about 90–100 m grid (measured from the service)',
-          attribution: 'Landslide susceptibility: <a href="https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/">METEOR</a> (ODbL)'
+          resolution: '90 m grid',
+          attribution: 'Landslide susceptibility: <a href="https://doi.org/10.5281/zenodo.18891753">METEOR</a> (ODbL)'
         },
         {
           id: 'meteor-eq',
           label: 'Earthquake-triggered landslide susceptibility (METEOR)',
           shortLabel: 'METEOR earthquake',
-          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/earthquake-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
-          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'earthquake-triggered-landslide-susceptibility' },
-          maxZoom: 14,
+          tiles: './data/landslide/quake/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
           classes: [
             { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
             { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
           ],
-          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
-          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          citation: 'METEOR project, British Geological Survey (Dashwood & Ciurean, 2020), Nepal landslide susceptibility.',
+          url: 'https://doi.org/10.5281/zenodo.18892781',
           licence: 'ODbL',
-          resolution: 'about 90–100 m grid (measured from the service)',
+          resolution: '90 m grid',
           attribution: 'Landslide susceptibility: METEOR (ODbL)'
         }
       ]

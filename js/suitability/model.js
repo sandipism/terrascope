@@ -14,10 +14,10 @@
 (function (TS) {
   'use strict';
 
-  const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // METEOR classes Very low … Very high
+  const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // map classes Very low … Very high
 
   TS.suitabilityModel = {
-    version: '2.2-draft',
+    version: '2.3-draft',
 
     uses: [
       { id: 'residential', label: 'Residential', long: 'Residential development' },
@@ -79,9 +79,13 @@
       }
     },
 
+    /* Indicators that may only lower a factor. They count when they are worse than the rest of the factor and
+       are otherwise left out completely (no bonus, and no loss of confidence). */
+    penaltyOnly: { residential: ['grid'] },
+
     /* Data quality (0–1) per indicator source: feeds the confidence score. */
     quality: {
-      landslideMap: 0.7, landslideSlopeProxy: 0.35, flood: 0.5, osm: 0.75, osmAbsent: 0.5,
+      landslideMap: 0.7, landslideSlopeProxy: 0.35, flood: 0.5, floodMap: 0.6, osm: 0.75, osmAbsent: 0.5,
       slope: 0.6, grid: 0.65, landuseOsm: 0.6, landuseDerived: 0.4, climateProxy: 0.4,
       soilNarc: 0.7, soilGrids: 0.45, soilGridsNearby: 0.3
     },
@@ -94,6 +98,11 @@
       // river/stream (m) OR horizontal distance to it (m); the safer of the two is used.
       floodHeight: [[0, 5], [2, 20], [5, 50], [10, 75], [20, 95]],
       floodDistance: [[0, 5], [50, 30], [150, 60], [300, 80], [600, 95]],
+      // Modelled 1-in-100-year river flood (METEOR), by class: dry, under 0.5 m, 0.5–1 m, 1–2 m, over 2 m, permanent
+      // water. The map can only lower the score: "dry" is not evidence of safety, because small streams,
+      // flash floods and debris flows are not modelled.
+      floodMapClass: [80, 35, 20, 10, 5, 5],
+      floodMapNearby: 55,                                                    // dry, but a mapped flood within about one map cell
       // Distances in metres.
       road: [[0, 100], [50, 100], [100, 90], [250, 72], [500, 55], [1000, 35], [2000, 15], [3000, 5]],
       majorRoad: [[0, 100], [500, 95], [1000, 80], [2500, 55], [5000, 30], [10000, 10]],
@@ -147,6 +156,11 @@
     constraints: {
       hazardMargin: { residential: 20, commercial: 20, industrial: 15, agricultural: 30 }, // score ≤ hazard safety + margin
       missingHazardCap: 59,                                                  // no hazard data → at most "moderately suitable"
+      hazardGapCap: 79,                                                      // landslide or flood not assessed → never "highly suitable"
+      // Inside the modelled 1-in-100-year flood at any depth: building uses at most "moderately suitable".
+      mappedFlood: { residential: 59, commercial: 59, industrial: 59, agricultural: 100 },
+      // Inside a modelled 1-in-100-year flood at least 1 m deep (class 3 and up).
+      deepFlood: { minClass: 3, residential: 30, commercial: 30, industrial: 25, agricultural: 60 },
       veryHighLandslide: { residential: 15, commercial: 15, industrial: 10, agricultural: 30 },
       inChannel: 10,                                                         // site on/at a mapped channel and < 2 m above it
       protectedArea: { residential: 10, commercial: 10, industrial: 5, agricultural: 25 },

@@ -1,12 +1,10 @@
 /* TerraScope · landslide susceptibility from classed, coloured XYZ tiles.
-   Works for any map published as coloured tiles (METEOR, or a hosted copy of the WRRDC map).
+   Works for any map published as coloured tiles. The METEOR maps are read from data/landslide.
    - Class: the tile colour at the site, matched to the map's legend colours (publisher's classes).
    - Value: optional WMS GetFeatureInfo, where the service offers it.
-   Note: the METEOR server currently sends a duplicated CORS header, which browsers reject; reading
-   it fails until that is fixed (the overlay can still be displayed on the map as plain images). */
+   - Relay: optional, for map servers that browsers may not read directly. Local tiles never use it. */
 (function (TS) {
   'use strict';
-  const SIZE = 256;
 
   let RELAY = null; // set from method.landslide.relay; prefix to which the target URL is appended
   const via = url => (RELAY && /^https?:/.test(url) ? RELAY + encodeURIComponent(url) : url);
@@ -24,7 +22,7 @@
     return Number.isFinite(v) ? v : null;
   }
 
-  async function loadTiles(template, lat, lon, radiusM, zoom, signal) {
+  async function loadTiles(template, lat, lon, radiusM, zoom, signal, { size: SIZE = 256 } = {}) {
     const tc = TS.sources.terrainTiles.tileCoords;
     const a = TS.geo.fromLocal([lat, lon], -radiusM, radiusM), b = TS.geo.fromLocal([lat, lon], radiusM, -radiusM);
     const p = tc(a[0], a[1], zoom), q = tc(b[0], b[1], zoom);
@@ -46,7 +44,7 @@
       }
     }
     await Promise.all(jobs);
-    return function rgbaAt(la, lo) {
+    const rgbaAt = (la, lo) => {
       const t = tc(la, lo, zoom);
       const tx = Math.floor(t.x), ty = Math.floor(t.y);
       const data = tiles.get(`${tx}/${ty}`);
@@ -55,6 +53,7 @@
       const i = (py * SIZE + px) * 4;
       return [data[i], data[i + 1], data[i + 2], data[i + 3]];
     };
+    return { rgbaAt, tileCount: tiles.size };
   }
 
   function classify(rgba, classes) {
@@ -67,23 +66,34 @@
     return bestD < 40 ? best : -1;
   }
 
+  /* Highest class that, together with any higher ones, covers at least minShare of the surroundings.
+     Where nothing reaches that share, the lowest class present; -1 = no data. */
+  function highestClass(counts, area, minShare = 0) {
+    let sum = 0;
+    for (let i = counts.length - 1; i >= 0; i--) {
+      sum += counts[i];
+      if (sum && sum >= minShare * area) return i;
+    }
+    return counts.findIndex(n => n > 0);
+  }
+
   async function readMap(m, lat, lon, radiusM, signal) {
-    const [value, rgbaAt] = await Promise.all([
+    const [value, { rgbaAt }] = await Promise.all([
       m.featureInfo ? featureValue(m.featureInfo, lat, lon, signal) : Promise.resolve(null),
-      loadTiles(m.tiles, lat, lon, radiusM, m.maxZoom, signal)
+      loadTiles(m.tiles, lat, lon, radiusM, m.maxZoom, signal, { size: m.tileSize || 256 })
     ]);
     const classIndex = classify(rgbaAt(lat, lon), m.classes);
     const counts = m.classes.map(() => 0);
-    let total = 0;
+    let total = 0, area = 0;
     for (let x = -radiusM; x <= radiusM; x += 25) {
       for (let y = -radiusM; y <= radiusM; y += 25) {
         if (Math.hypot(x, y) > radiusM) continue;
+        area++;
         const c = classify(rgbaAt(...TS.geo.fromLocal([lat, lon], x, y)), m.classes);
         if (c >= 0) { counts[c]++; total++; }
       }
     }
-    let highestIndex = -1;
-    counts.forEach((n, i) => { if (n) highestIndex = i; });
+    const highestIndex = highestClass(counts, area, m.minNearbyShare);
     return { value, classIndex, shares: counts.map(n => (total ? n / total : 0)), highestIndex, samples: total };
   }
 
@@ -113,5 +123,5 @@
   }
 
   TS.sources = TS.sources || {};
-  TS.sources.landslide = { screen, classify };
+  TS.sources.landslide = { screen, classify, loadTiles, highestClass };
 })(window.TerraScope = window.TerraScope || {});

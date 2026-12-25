@@ -35,12 +35,13 @@
   /* Builds small Overpass queries for the requested searches: one for lines and areas
      (roads, waterways, open spaces, with geometry) and one for facilities (points).
      Small queries with a short time budget are far more likely to be accepted by a busy server. */
-  function buildQueries(lat, lon, { roadsR, waterR, openR, facilities }, method) {
+  function buildQueries(lat, lon, { roadsR, majorR, waterR, openR, facilities }, method) {
     const at = r => `(around:${Math.round(r)},${lat.toFixed(6)},${lon.toFixed(6)})`;
     const head = '[out:json][timeout:18][maxsize:67108864];';
     const queries = [];
     const ways = [];
     if (roadsR) ways.push(`way${at(roadsR)}["highway"~"^(${method.roads.motorable.join('|')})$"];`);
+    if (majorR) ways.push(`way${at(majorR)}["highway"~"^(${method.roads.major.join('|')})$"];`);
     if (waterR) {
       const kinds = [].concat(...method.waterways.kinds.map(k => k.osm));
       ways.push(`way${at(waterR)}["waterway"~"^(${kinds.join('|')})$"];`);
@@ -303,6 +304,7 @@
         let elements;
         if (kind === 'lines') {
           const rules = [];
+          if (o.majorR) { const ok = new Set(method.roads.major); rules.push({ radius: o.majorR, test: t => ok.has(t.highway) }); }
           if (o.roadsR) { const ok = new Set(method.roads.motorable); rules.push({ radius: o.roadsR, test: t => ok.has(t.highway) }); }
           if (o.waterR) { const ok = new Set([].concat(...method.waterways.kinds.map(k => k.osm))); rules.push({ radius: o.waterR, test: t => ok.has(t.waterway) }); }
           if (o.openR) { const fs = method.openSpace.osm.map(compileFilter); rules.push({ radius: o.openR, test: t => fs.some(fn => fn(t)) }); }
@@ -344,6 +346,21 @@
         if (needWater) { first.waterways = second.waterways; searched.waterways = method.waterways.radii[1]; }
         if (needOpen) { first.openSpaces = second.openSpaces.filter(o => o.area >= minOpen); searched.openSpaces = method.openSpace.radii[1]; }
       }
+      // Main roads: widen on their own until one is found. If a wider search fails, the distance is
+      // unknown (majorComplete = false) and must not be scored from the short radius already searched.
+      const isMajor = new Set(method.roads.major);
+      const hasMajor = () => first.roads.some(r => isMajor.has(r.highway));
+      searched.majorRoads = searched.roads;
+      first.majorComplete = true;
+      for (const r of method.roads.majorRadii || []) {
+        if (hasMajor()) break;
+        if (r <= searched.majorRoads) continue;
+        pass2();
+        try {
+          first.roads = first.roads.concat((await run('lines', { ...none, majorR: r }, 0, 20000)).roads);
+          searched.majorRoads = r;
+        } catch (e) { first.majorComplete = false; break; }
+      }
       return { first, searched };
     }
 
@@ -361,11 +378,16 @@
     }
 
     if (onPass) onPass(1);
-    const [lines, fac] = await Promise.all([linesBranch(), facilitiesBranch()]);
+    // One half can fail without losing the other: roads and rivers are still used when facilities fail.
+    const [linesRes, facRes] = await Promise.allSettled([linesBranch(), facilitiesBranch()]);
+    if (linesRes.status === 'rejected' && facRes.status === 'rejected') throw linesRes.reason;
+    const lines = linesRes.value || null, fac = facRes.value || null;
     return {
-      roads: lines.first.roads, waterways: lines.first.waterways, openSpaces: lines.first.openSpaces,
-      facilities: fac.first.facilities, items, searched: { ...lines.searched, ...fac.searched },
-      osmTimestamp: lines.first.osmTimestamp || fac.first.osmTimestamp,
+      roads: lines && lines.first.roads, waterways: lines && lines.first.waterways, openSpaces: lines && lines.first.openSpaces,
+      majorComplete: !!lines && lines.first.majorComplete,
+      linesError: linesRes.reason || null, facilitiesError: facRes.reason || null,
+      facilities: fac && fac.first.facilities, items, searched: { ...(lines && lines.searched), ...(fac && fac.searched) },
+      osmTimestamp: (lines && lines.first.osmTimestamp) || (fac && fac.first.osmTimestamp),
       retrievedAt: new Date().toISOString(), servers: [...used]
     };
   }

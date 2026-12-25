@@ -58,7 +58,7 @@
       <div class="ts-toast" data-ref="toast" role="status"></div>`;
     const ref = n => root.querySelector(`[data-ref="${n}"]`);
 
-    const state = { site: null, outline: null, sketch: null, label: '', busy: false, result: null, assessment: null, selectedUse: null, seq: 0, collapsed: false };
+    const state = { site: null, outline: null, sketch: null, label: '', busy: false, result: null, assessment: null, analysed: null, selectedUse: null, seq: 0, collapsed: false };
 
     /* ---------- toast ---------- */
     let tt;
@@ -80,7 +80,7 @@
     const overlayLayers = {};
     cfg.overlays.forEach(o => {
       overlayLayers[o.id] = o.kind === 'tiles'
-        ? L.tileLayer(o.url, { pane: 'ts-hazard', opacity: o.opacity, maxNativeZoom: o.maxNativeZoom, maxZoom: 20, attribution: o.attribution })
+        ? L.tileLayer(o.url, { pane: 'ts-hazard', opacity: o.opacity, maxNativeZoom: o.maxNativeZoom, maxZoom: 20, attribution: o.attribution, ...(o.tileSize ? { tileSize: o.tileSize, zoomOffset: o.zoomOffset, minNativeZoom: o.minNativeZoom, bounds: [[TS.geo.NEPAL.minLat, TS.geo.NEPAL.minLon], [TS.geo.NEPAL.maxLat, TS.geo.NEPAL.maxLon]] } : {}) })
         : (o.kind === 'infra' || o.kind === 'register') ? L.layerGroup() : L.layerGroup().addTo(map);
     });
 
@@ -89,7 +89,12 @@
     let outlineLayer = null;
     const sketchLayer = L.layerGroup().addTo(map);
 
-    function setSite(lat, lon, { keepView = false, label = '', zoom } = {}) {
+    function setSite(lat, lon, { keepView = false, label = '', zoom, keepOutline = false } = {}) {
+      // A parcel belongs to its site: moving the site out of it would mix distances from two places.
+      if (state.outline && !keepOutline && !TS.geo.polygonMetrics(state.outline, [lat, lon]).pinInside) {
+        setOutline(null);
+        toast('Parcel removed: the new site is outside it.');
+      }
       state.site = [+lat.toFixed(6), +lon.toFixed(6)];
       state.label = label;
       pin.setLatLng(state.site);
@@ -106,15 +111,20 @@
       outlineLayer = vertices ? L.polygon(vertices, { pane: 'ts-parcel', color: '#ffd166', weight: 2.5, fillColor: '#ffd166', fillOpacity: 0.12 }).addTo(map) : null;
       if (vertices) {
         const m = TS.geo.polygonMetrics(vertices);
-        if (!state.site || !L.polygon(vertices).getBounds().contains(state.site)) setSite(m.centroid[0], m.centroid[1], { keepView: true });
+        if (!state.site || !TS.geo.polygonMetrics(vertices, state.site).pinInside) setSite(m.centroid[0], m.centroid[1], { keepView: true, keepOutline: true });
         map.fitBounds(outlineLayer.getBounds().pad(0.5), { maxZoom: 19 });
         toast(`Parcel drawn: ${TS.units.describe(m.area, 'ropani')}`);
       }
       markStale();
     }
 
+    /* The panel and the report always describe state.analysed, the site the scores were calculated for.
+       The panel is stale when the pin or parcel no longer matches it. */
     function markStale() {
-      if (state.assessment && ref('panel').dataset.state === 'ready') ref('panel').classList.add('is-stale');
+      const a = state.analysed;
+      if (!a || ref('panel').dataset.state !== 'ready') return;
+      const same = state.site && state.site[0] === a.site.lat && state.site[1] === a.site.lon && state.outline === a.outline;
+      ref('panel').classList.toggle('is-stale', !same);
     }
 
     function updateControls() {
@@ -253,21 +263,23 @@
       const panel = ref('panel');
       panel.hidden = false; panel.classList.remove('is-stale', 'is-collapsed'); root.classList.add('has-panel');
       const site = { lat: state.site[0], lon: state.site[1] };
-      TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: 0 });
+      const run = { site, outline: state.outline, label: state.label };
+      TS.dashboard.loading(panel, { site, label: run.label, steps: provider.steps, step: 0 });
       try {
         // The place name is only a label: don't hold the results for it, fill it in when it arrives.
-        const labelled = state.label ? null : reverseGeocode(site).then(l => {
+        const labelled = run.label ? null : reverseGeocode(site).then(l => {
           if (seq !== state.seq || !l) return;
-          state.label = l;
-          if (state.result) renderPanel();
+          run.label = l;
+          if (state.analysed === run) renderPanel();
         });
         const result = await provider.screen({
-          site, boundary: state.outline ? { vertices: state.outline, isSample: false } : null,
-          onProgress: p => { if (seq === state.seq) TS.dashboard.loading(panel, { site, label: state.label, steps: provider.steps, step: p.step, note: p.note }); }
+          site, boundary: run.outline ? { vertices: run.outline, isSample: false } : null,
+          onProgress: p => { if (seq === state.seq) TS.dashboard.loading(panel, { site, label: run.label, steps: provider.steps, step: p.step, note: p.note }); }
         });
         void labelled;
         if (seq !== state.seq) return;
         state.result = result;
+        state.analysed = run;
         state.assessment = TS.suitability.assess(result.profile);
         state.selectedUse = (state.assessment.recommendation.ids[0]) || 'residential';
         drawContext(result.context);
@@ -289,9 +301,10 @@
     }
     function renderPanel() {
       TS.dashboard.render(ref('panel'), {
-        site: { lat: state.site[0], lon: state.site[1] }, label: state.label, outline: state.outline,
+        ...state.analysed, hasParcel: !!state.outline,
         assessment: state.assessment, result: state.result, selectedUse: state.selectedUse, collapsed: state.collapsed
       });
+      markStale();
     }
 
     /* ---------- events ---------- */
@@ -326,12 +339,12 @@
         case 'finish-draw': finishSketch(); break;
         case 'collapse': state.collapsed = !state.collapsed; ref('panel').classList.toggle('is-collapsed', state.collapsed); break;
         case 'close-panel': ref('panel').hidden = true; root.classList.remove('has-panel'); break;
-        case 'clear-outline': setOutline(null); toast('Parcel removed.'); break;
+        case 'clear-outline': setOutline(null); if (state.analysed) renderPanel(); toast('Parcel removed.'); break;
         case 'report':
-          TS.reportDoc.download({ site: { lat: state.site[0], lon: state.site[1] }, label: state.label, outline: state.outline, result: state.result, assessment: state.assessment });
+          TS.reportDoc.download({ ...state.analysed, result: state.result, assessment: state.assessment });
           break;
         case 'new-site':
-          ref('panel').hidden = true; root.classList.remove('has-panel'); state.assessment = null; state.result = null; setOutline(null); drawContext(null);
+          ref('panel').hidden = true; root.classList.remove('has-panel'); state.assessment = null; state.result = null; state.analysed = null; setOutline(null); drawContext(null);
           map.removeLayer(pin); state.site = null; updateControls(); ref('q').focus();
           break;
         default: break;

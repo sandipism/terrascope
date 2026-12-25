@@ -31,9 +31,9 @@
       const near = Math.max(L.rainNearby ?? -1, L.quakeNearby ?? -1);
       let s = m.curves.landslideClass[worst];
       if (near > worst) s = Math.min(s, m.curves.landslideClass[near] + 30);
-      const parts = [L.rain != null ? `rainfall-triggered ${cls[L.rain].toLowerCase()}` : null, L.quake != null ? `earthquake-triggered ${cls[L.quake].toLowerCase()}` : null].filter(Boolean);
+      const parts = [L.rain != null ? `rainfall-triggered ${cls[L.rain].toLowerCase()}${L.rainSource ? `, ${L.rainSource} map` : ''}` : null, L.quake != null ? `earthquake-triggered ${cls[L.quake].toLowerCase()}` : null].filter(Boolean);
       return Object.assign(ind('landslide', 'Landslide susceptibility', s - recordPenalty, m.quality.landslideMap,
-        `${cls[worst]} at the site (${parts.join(', ')})${near > worst ? `; ${cls[near].toLowerCase()} within 500 m` : ''}${recordPenalty ? '; landslides recorded within 1 km' : ''}`), { worst, near });
+        `${cls[worst]} at the site (${parts.join('; ')})${near > worst ? `; ${cls[near].toLowerCase()} within 500 m` : ''}${recordPenalty ? '; landslides recorded within 1 km' : ''}`), { worst, near });
     }
     if (P.terrain) {
       return Object.assign(ind('landslide', 'Landslide (slope proxy)', ramp(P.terrain.slopeP90, m.curves.landslideSlopeProxy) - recordPenalty, m.quality.landslideSlopeProxy,
@@ -42,29 +42,54 @@
     return null;
   }
 
-  function nearestChannel(P) {
-    if (!P.water) return null;
-    return ['river', 'stream'].map(k => P.water[k] && { kind: k, ...P.water[k] }).filter(Boolean).sort((a, b) => a.d - b.d)[0] || null;
+  /* River/stream part of the flood indicator: every channel is scored and the worst one counts, so a small
+     stream far below the site cannot hide a river at the site's own level. */
+  function channelFlood(P) {
+    const m = M();
+    const list = ['river', 'stream'].map(k => P.water[k] && { kind: k, ...P.water[k] }).filter(Boolean).map(ch => {
+      const dS = ramp(ch.d, m.curves.floodDistance);
+      const hS = ch.height != null ? ramp(Math.max(0, ch.height), m.curves.floodHeight) : null;
+      return { ch, score: hS == null ? dS : Math.max(dS, hS), noHeight: hS == null, inChannel: ch.d < 1 && ch.height != null && ch.height < 2 };
+    }).sort((a, b) => a.score - b.score || a.ch.d - b.ch.d);
+    return list.length ? { ...list[0], inChannel: list.some(x => x.inChannel) } : null;
   }
 
+  /* Flood exposure: the worse of the channel proxy (OpenStreetMap + elevation) and the modelled flood map. */
   function flood(P) {
-    const m = M();
-    if (!P.water) return null;
-    const ch = nearestChannel(P);
+    const m = M(), map = P.floodMap;
+    if (!P.water && !map) return null;
     const by = P.incidents ? P.incidents.byHazard : {};
     const records = ((by.Flood && by.Flood.precise1km) || 0) + ((by.Inundation && by.Inundation.precise1km) || 0);
-    if (!ch) {
-      return ind('flood', 'Flood exposure (proxy)', 90 - (records ? 10 : 0), m.quality.osmAbsent * 0.8,
-        `No river or stream mapped within ${fmtD(P.water.searchedM)}; small drains may be unmapped`);
+    const parts = [];
+    let score, quality, inChannel = false;
+
+    if (P.water) {
+      const c = channelFlood(P);
+      if (c) {
+        const ch = c.ch;
+        score = c.score; inChannel = c.inChannel;
+        quality = c.noHeight ? m.quality.flood * 0.7 : m.quality.flood;
+        if (P.terrain && P.terrain.relativeM <= -8) score -= 10;
+        parts.push(`${ch.kind === 'river' ? 'River' : 'Stream'}${ch.name ? ` (${ch.name})` : ''} ${ch.d < 1 ? 'at the site' : fmtD(ch.d) + ' away'}${ch.height != null ? `, site about ${Math.abs(ch.height).toFixed(0)} m ${ch.height >= 0 ? 'above' : 'below'} it` : ''}`);
+      } else {
+        score = 90; quality = m.quality.osmAbsent * 0.8;
+        parts.push(`No river or stream mapped within ${fmtD(P.water.searchedM)}; small drains may be unmapped`);
+      }
     }
-    const dS = ramp(ch.d, m.curves.floodDistance);
-    const hS = ch.height != null ? ramp(Math.max(0, ch.height), m.curves.floodHeight) : null;
-    let s = hS == null ? dS : Math.max(dS, hS);
-    if (P.terrain && P.terrain.relativeM <= -8) s -= 10;
-    if (records) s -= 10;
-    const r = ind('flood', 'Flood exposure (proxy)', s, hS == null ? m.quality.flood * 0.7 : m.quality.flood,
-      `${ch.kind === 'river' ? 'River' : 'Stream'}${ch.name ? ` (${ch.name})` : ''} ${ch.d < 1 ? 'at the site' : fmtD(ch.d) + ' away'}${ch.height != null ? `, site about ${Math.abs(ch.height).toFixed(0)} m ${ch.height >= 0 ? 'above' : 'below'} it` : ''}${records ? '; floods recorded within 1 km' : ''}`);
-    r.inChannel = ch.d < 1 && ch.height != null && ch.height < 2;
+    if (map) {
+      const nearOnly = !map.site && map.nearby > 0;
+      const dry = !map.site && !map.nearby;
+      const s = map.site ? m.curves.floodMapClass[map.site] : nearOnly ? m.curves.floodMapNearby : m.curves.floodMapClass[0];
+      if (score == null) { score = s; parts.push('River and stream data unavailable'); }
+      else if (!dry) score = Math.min(score, s);
+      quality = Math.max(quality || 0, m.quality.floodMap);
+      if (map.site) parts.unshift(map.site === 5 ? 'On mapped permanent water' : `Inside the modelled 1-in-100-year river flood, ${map.labels[map.site]} deep`);
+      else if (nearOnly) parts.push(`modelled 1-in-100-year river flood within ${map.nearbyM} m`);
+    }
+    if (records) { score -= 10; parts.push('floods recorded within 1 km'); }
+    const r = ind('flood', 'Flood exposure', score, quality, parts.join('; '));
+    r.inChannel = inChannel;
+    r.mapClass = map ? map.site : null;
     return r;
   }
 
@@ -125,7 +150,7 @@
     const fac = id => (F ? F[id] : null);
     const access = {
       road: P.roads && distanceInd('road', 'Road access', P.roads.nearest ? { d: P.roads.nearest.d, name: P.roads.nearest.name, searchedM: P.roads.searchedM } : { d: null, searchedM: P.roads.searchedM }, m.curves.road, 'road'),
-      majorRoad: P.roads && distanceInd('majorRoad', 'Main road', P.roads.major ? { d: P.roads.major.d, name: P.roads.major.name } : { d: null, searchedM: P.roads.searchedM }, m.curves.majorRoad, 'main road'),
+      majorRoad: P.roads && distanceInd('majorRoad', 'Main road', P.roads.major ? { d: P.roads.major.d, name: P.roads.major.name } : P.roads.majorComplete ? { d: null, searchedM: P.roads.majorSearchedM } : null, m.curves.majorRoad, 'main road'),
       transit: distanceInd('transit', 'Public transport', fac('bus'), m.curves.transit, 'bus stop')
     };
     /* Substation proximity: helps industry, reduces housing very close to a 33 kV+ substation. */
@@ -164,8 +189,13 @@
     const factors = {};
     Object.entries(m.weights[use]).forEach(([fid, w]) => {
       const iw = fid === 'hazard' ? m.indicators.hazard : m.indicators[fid][use];
-      const list = Object.entries(iw).map(([id, wi]) => ({ ind: pools[fid][id] || null, wi })).filter(x => x.ind);
-      const totalW = Object.values(iw).reduce((a, b) => a + b, 0);
+      const all = Object.entries(iw).map(([id, wi]) => ({ id, ind: pools[fid][id] || null, wi }));
+      const isPenalty = x => (m.penaltyOnly[use] || []).includes(x.id);
+      const base = all.filter(x => x.ind && !isPenalty(x)), baseW = base.reduce((s, x) => s + x.wi, 0);
+      const baseScore = baseW ? base.reduce((s, x) => s + x.ind.score * x.wi, 0) / baseW : 100;
+      const used = all.filter(x => !isPenalty(x) || (x.ind && x.ind.score < baseScore));
+      const list = used.filter(x => x.ind);
+      const totalW = used.reduce((s, x) => s + x.wi, 0);
       if (!list.length) { factors[fid] = { id: fid, label: m.factorLabels[fid], weight: w, score: null, quality: 0, indicators: [] }; return; }
       const presentW = list.reduce((s, x) => s + x.wi, 0);
       let score;
@@ -193,6 +223,9 @@
     const hz = factors.hazard;
     if (hz.score == null) caps.push({ cap: c.missingHazardCap, reason: 'Hazard data unavailable: cannot be rated above moderately suitable' });
     else caps.push({ cap: hz.score + c.hazardMargin[use], reason: 'Limited by hazard safety (good access cannot offset hazard)', soft: true });
+    if (hz.score != null && !(shared.landslide && shared.flood)) caps.push({ cap: c.hazardGapCap, reason: `${shared.landslide ? 'Flood' : 'Landslide'} hazard could not be assessed` });
+    if (shared.flood && shared.flood.mapClass >= c.deepFlood.minClass) caps.push({ cap: c.deepFlood[use], reason: shared.flood.mapClass === 5 ? 'On mapped permanent water' : 'Inside a modelled 1-in-100-year flood more than 1 m deep' });
+    else if (shared.flood && shared.flood.mapClass) caps.push({ cap: c.mappedFlood[use], reason: 'Inside the modelled 1-in-100-year river flood area' });
     if (shared.landslide && shared.landslide.worst === 4) caps.push({ cap: c.veryHighLandslide[use], reason: 'Very high landslide susceptibility at the site' });
     if (shared.flood && shared.flood.inChannel) caps.push({ cap: c.inChannel, reason: 'Site is at a mapped river or stream channel' });
     if (P.landuse && P.landuse.protectedArea) caps.push({ cap: c.protectedArea[use], reason: `Inside ${P.landuse.protectedArea.name} (protected area): legal restrictions likely` });
@@ -241,7 +274,9 @@
     if (L && L.worst >= 3) w.push({ level: 'critical', text: `${P.landslide.classes[L.worst]} landslide susceptibility at the site` });
     else if (L && L.near >= 3) w.push({ level: 'caution', text: `${P.landslide.classes[L.near]} landslide susceptibility within 500 m` });
     if (shared.flood && shared.flood.inChannel) w.push({ level: 'critical', text: 'Site is at a mapped river or stream channel' });
-    else if (shared.flood && shared.flood.score < 30) w.push({ level: 'critical', text: 'Low-lying near a river or stream: possible flood exposure' });
+    if (shared.flood && shared.flood.mapClass) w.push({ level: 'critical', text: shared.flood.mapClass === 5 ? 'On mapped permanent water (river or lake)' : `Inside the modelled 1-in-100-year river flood area (${P.floodMap.labels[shared.flood.mapClass]} deep)` });
+    else if (P.floodMap && P.floodMap.nearby) w.push({ level: 'caution', text: `Modelled 1-in-100-year river flood within ${P.floodMap.nearbyM} m` });
+    else if (shared.flood && !shared.flood.inChannel && shared.flood.score < 30) w.push({ level: 'critical', text: 'Low-lying near a river or stream: possible flood exposure' });
     if (P.incidents) {
       Object.entries(P.incidents.byHazard).forEach(([h, b]) => {
         if (b.precise1km && /landslide|flood|inundation|erosion/i.test(h)) w.push({ level: 'caution', text: `${b.precise1km} ${h.toLowerCase()} record${b.precise1km > 1 ? 's' : ''} within 1 km (BIPAD)` });
@@ -258,13 +293,16 @@
     }
     if (P.terrain && P.terrain.slopeMedian > 30) w.push({ level: 'caution', text: `Steep ground (typical slope ${P.terrain.slopeMedian.toFixed(0)}°)` });
     if (!L) w.push({ level: 'caution', text: 'Landslide data unavailable: hazard not fully assessed' });
+    else if (L.proxy) w.push({ level: 'caution', text: 'Landslide map unavailable: landslide hazard is a rough estimate from slope only' });
+    if (!shared.flood) w.push({ level: 'caution', text: 'River and flood data unavailable: flood hazard was not assessed' });
+    else if (!P.water) w.push({ level: 'caution', text: 'River and stream data unavailable: flood hazard is from the regional flood map only' });
     w.push({ level: 'info', text: 'Nepal is a high-seismic country: build to the National Building Code' });
     return w;
   }
 
   const SOURCE_LABELS = {
-    dem: 'Elevation & slope (Terrain Tiles, ~30 m)', landslide: 'Landslide susceptibility (METEOR, ~90 m)',
-    osm: 'Roads, waterways, amenities (OpenStreetMap)', incidents: 'Disaster records (BIPAD)',
+    dem: 'Elevation & slope (Terrain Tiles, ~30 m)', landslide: 'Landslide susceptibility (Durham ~60 m, METEOR ~90 m)',
+    floodmap: 'River flood map (METEOR, ~90 m)', osm: 'Roads & waterways (OpenStreetMap)', amenities: 'Amenities (OpenStreetMap)', incidents: 'Disaster records (BIPAD)',
     soilgrids: 'Soil properties (SoilGrids, 250 m)', narc: 'Soil fertility (NARC, cropland only)', landuse: 'Land use & protected areas (OpenStreetMap)',
     power: 'Transmission lines & substations (OpenStreetMap)', future: 'Planned & under-construction projects'
   };
@@ -273,6 +311,7 @@
       const st = P.sources[k];
       let status = st === 'ok' ? 'ok' : 'failed', note = st === 'ok' ? '' : st;
       if (st === 'ok' && k === 'landslide' && !P.landslide) { status = 'none'; note = 'No map value here'; }
+      if (st === 'ok' && k === 'floodmap' && !P.floodMap) { status = 'none'; note = 'Not covered here'; }
       if (st === 'ok' && k === 'narc' && !P.soil.narc) { status = 'none'; note = 'Not cropland'; }
       if (st === 'ok' && k === 'soilgrids' && !P.soil.sg) { status = 'none'; note = 'No modelled cell nearby'; }
       if (st === 'ok' && k === 'landuse' && !(P.landuse && P.landuse.mapped)) { status = 'none'; note = 'Nothing mapped at the site'; }

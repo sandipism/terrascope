@@ -23,7 +23,7 @@
     },
     {
       id: 'landslide', group: 'hazard', title: 'Landslide susceptibility', icon: '⛰', tone: 'slope',
-      summary: 'WRRDC and METEOR susceptibility maps',
+      summary: 'Durham University and METEOR susceptibility maps',
       checks: 'The landslide susceptibility class mapped at the site, and the classes in the surrounding area, from published susceptibility maps of Nepal.',
       uncertainty: 'Susceptibility maps are relative, regional models built on gridded data. They do not predict individual landslides and do not account for local cuts, retaining walls, drainage or construction since the map was made.',
       questions: [
@@ -47,7 +47,7 @@
       id: 'waterways', group: 'hazard', title: 'Waterways & flood', icon: '≈', tone: 'water',
       summary: 'Distance to mapped rivers, streams and canals',
       checks: 'How far the site is from mapped rivers, streams, canals and drains, and how high it sits above the nearest one.',
-      uncertainty: 'Distance to a mapped waterway is not a flood hazard assessment. Small streams and drains are often unmapped, and channels in Nepal can shift. No flood hazard map is connected yet.',
+      uncertainty: 'Distance to a mapped waterway is not a flood hazard assessment. Small streams and drains are often unmapped, and channels in Nepal can shift. The connected flood map is a regional river-flood model (~90 m) and leaves out small streams and flash floods.',
       questions: [
         'Has the plot, its access road or neighbouring land flooded in recent monsoons? Ask neighbours and the ward office.',
         'Has the nearest river or stream changed course or eroded its banks in recent years?',
