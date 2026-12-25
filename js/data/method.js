@@ -160,44 +160,41 @@
     },
 
     /* Landslide susceptibility maps, read in order; the first readable map leads the summary.
-       Each map is a set of coloured XYZ tiles. Classes are read from the map's own legend colours,
-       so no class thresholds are invented here. A map with tiles: null is listed as not connected. */
+       The tiles are kept with the app (data/landslide, see its README for how the classes were derived).
+       Classes are read from the tile colours. A map with tiles: null is listed as not connected. */
     landslide: {
       surroundingsRadiusM: 500,
-      relay: 'https://terrascope-relay.sandip-acharya888.workers.dev/?url=', // needed for METEOR, whose server sends a duplicated CORS header
       maps: [
         {
           id: 'meteor-rain',
           label: 'Rainfall-triggered landslide susceptibility (METEOR)',
           shortLabel: 'METEOR rainfall',
-          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/rainfall-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
-          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'rainfall-triggered-landslide-susceptibility' },
-          maxZoom: 14,
+          tiles: './data/landslide/rain/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
           classes: [
             { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
             { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
           ],
-          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
-          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          citation: 'METEOR project, British Geological Survey (Dashwood & Ciurean, 2020), Nepal landslide susceptibility.',
+          url: 'https://doi.org/10.5281/zenodo.18891753',
           licence: 'ODbL',
-          resolution: 'about 90–100 m grid (measured from the service)',
-          attribution: 'Landslide susceptibility: <a href="https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/">METEOR</a> (ODbL)'
+          resolution: '90 m grid',
+          attribution: 'Landslide susceptibility: <a href="https://doi.org/10.5281/zenodo.18891753">METEOR</a> (ODbL)'
         },
         {
           id: 'meteor-eq',
           label: 'Earthquake-triggered landslide susceptibility (METEOR)',
           shortLabel: 'METEOR earthquake',
-          tiles: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/earthquake-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
-          featureInfo: { service: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/service', layer: 'earthquake-triggered-landslide-susceptibility' },
-          maxZoom: 14,
+          tiles: './data/landslide/quake/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
           classes: [
             { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
             { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
           ],
-          citation: 'METEOR project (UK Space Agency funded), Nepal landslide susceptibility, version 2020-08-07.',
-          url: 'https://maps.meteor-project.org/map/npl-landslide-hz-sus-20200807/',
+          citation: 'METEOR project, British Geological Survey (Dashwood & Ciurean, 2020), Nepal landslide susceptibility.',
+          url: 'https://doi.org/10.5281/zenodo.18892781',
           licence: 'ODbL',
-          resolution: 'about 90–100 m grid (measured from the service)',
+          resolution: '90 m grid',
           attribution: 'Landslide susceptibility: METEOR (ODbL)'
         }
       ]

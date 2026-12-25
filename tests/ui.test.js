@@ -68,3 +68,15 @@ test('a parcel is dropped when the site moves out of it, and kept when it moves 
   await p.click('.ts-analyze'); await p.waitForFunction(() => window.asked.length === 2);
   assert.equal(await p.evaluate(() => window.asked[1].boundary), null);
 });
+test('the stored landslide maps give the published class at known places, with no outside network', async t => {
+  const p = await open(t);
+  const read = (lat, lon) => p.evaluate(async ([la, lo]) => {
+    const maps = await TerraScope.sources.landslide.screen(la, lo, TerraScope.method.landslide);
+    return maps.map(m => (m.status === 'ok' ? m.result.classIndex : m.status));
+  }, [lat, lon]);
+  // [rainfall, earthquake]: 0 very low … 4 very high, from the source rasters (index values in brackets)
+  assert.deepEqual(await read(28.38, 82.65), [4, 4]);   // Rolpa (0.904, 0.818)
+  assert.deepEqual(await read(27.704, 85.31), [1, 0]);  // Kathmandu, New Road (0.398, 0.258)
+  assert.deepEqual(await read(27.95, 84.85), [3, 2]);   // Dhading (0.703, 0.582)
+  assert.deepEqual(await read(26.0, 84.0), [-1, -1]);   // India: no data
+});

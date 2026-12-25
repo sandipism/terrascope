@@ -27,6 +27,7 @@ js/data/public-provider.js    Runs all data sources, builds the site profile
 js/data/sources/*             Terrain Tiles, OpenStreetMap/Overpass, METEOR, BIPAD, NARC, SoilGrids
 js/data/analysis/*            Slope/terrain statistics, distances
 data/flood/                   River flood depth tiles (METEOR, ODbL; see its README)
+data/landslide/               Landslide susceptibility tiles (METEOR, ODbL; see its README)
 tests/                        Automated tests (npm install, then npm test)
 js/data/method.js             Data-source settings (radii, relays, layers)
 docs/METHODOLOGY.md           Scoring method, thresholds, sources, limitations
@@ -35,7 +36,7 @@ docs/METHODOLOGY.md           Scoring method, thresholds, sources, limitations
 ## Data services
 
 OpenStreetMap (Overpass, with fallback across public servers; Nominatim for search), AWS Terrain Tiles,
-METEOR landslide maps and NARC soil (both via the Cloudflare relay on the `data-tools` branch, which
+NARC soil (via the Cloudflare relay on the `data-tools` branch, which
 only answers sandip-acharya.com.np and local files), BIPAD incident API, ISRIC SoilGrids (WCS).
 Basemaps: Esri World Imagery (satellite), OpenStreetMap, Esri World Topo. Google imagery is only
 possible through Google's official Map Tiles API with your own key (`googleMapsKey` in `map-config.js`).
@@ -53,8 +54,9 @@ Scores change in this version; compare reports only within one version.
 - **Panel and report** always show the site that was analysed, and a parcel is dropped when the site leaves it.
 - **Data loading:** files jsDelivr refuses (the data is over its 50 MB package limit) are read from GitHub instead, and
   roads and rivers survive a facilities failure, and the reverse.
-- **Landslide map down:** a warning says that the score is a rough estimate from slope.
-- The flood map needs the app to be served over http(s); opened as a local file it is reported as unavailable.
+- **Landslide maps** are read from a copy in `data/landslide`, made from METEOR's official Zenodo release, because
+  METEOR's own map server was down. If they cannot be read, a warning says that the score is a rough estimate from slope.
+- The flood and landslide maps need the app to be served over http(s); opened as a local file they are reported as unavailable.
 
 ## Tests
 

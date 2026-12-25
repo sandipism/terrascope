@@ -1,9 +1,8 @@
 /* TerraScope · landslide susceptibility from classed, coloured XYZ tiles.
-   Works for any map published as coloured tiles (METEOR, or a hosted copy of the WRRDC map).
+   Works for any map published as coloured tiles. The METEOR maps are read from data/landslide.
    - Class: the tile colour at the site, matched to the map's legend colours (publisher's classes).
    - Value: optional WMS GetFeatureInfo, where the service offers it.
-   Note: the METEOR server currently sends a duplicated CORS header, which browsers reject; reading
-   it fails until that is fixed (the overlay can still be displayed on the map as plain images). */
+   - Relay: optional, for map servers that browsers may not read directly. Local tiles never use it. */
 (function (TS) {
   'use strict';
 
@@ -70,7 +69,7 @@
   async function readMap(m, lat, lon, radiusM, signal) {
     const [value, { rgbaAt }] = await Promise.all([
       m.featureInfo ? featureValue(m.featureInfo, lat, lon, signal) : Promise.resolve(null),
-      loadTiles(m.tiles, lat, lon, radiusM, m.maxZoom, signal)
+      loadTiles(m.tiles, lat, lon, radiusM, m.maxZoom, signal, { size: m.tileSize || 256 })
     ]);
     const classIndex = classify(rgbaAt(lat, lon), m.classes);
     const counts = m.classes.map(() => 0);

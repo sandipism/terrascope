@@ -92,7 +92,7 @@ Good access or amenities cannot offset hazards or legal restrictions:
 | Data | Source | Resolution / notes | Licence |
 |---|---|---|---|
 | Elevation, slope | AWS Terrain Tiles (SRTM for Nepal) | ~30 m | Open (attribution) |
-| Landslide susceptibility | METEOR project, 2020 | ~90–100 m regional model | ODbL |
+| Landslide susceptibility | METEOR project, British Geological Survey, 2020 ([rainfall](https://doi.org/10.5281/zenodo.18891753), [earthquake](https://doi.org/10.5281/zenodo.18892781)); classed tiles kept in `data/landslide` | 90 m regional model | ODbL |
 | River flood depth, 1-in-100-year | METEOR project (Fathom), 2019; tiles prepared by [Khola](https://github.com/bisheshkhanal036-afk/khola), kept in `data/flood` | ~90 m regional model | ODbL |
 | Roads, waterways, facilities, land use, protected areas | OpenStreetMap via Overpass | Volunteer-mapped; completeness varies | ODbL |
 | Disaster records | BIPAD portal (Govt. of Nepal) | Points; many at ward/municipality centres | Public portal |
