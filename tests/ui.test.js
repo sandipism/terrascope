@@ -17,7 +17,7 @@ test.before(async () => {
 });
 test.after(async () => { await browser.close(); server.close(); });
 
-async function open(t, delay = 0) {
+async function open(t, delay = 0, query = '?lat=27.64&lon=85.285') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   t.after(() => page.close());
   await page.route(u => !u.href.startsWith(base), r => r.abort());
@@ -27,7 +27,9 @@ async function open(t, delay = 0) {
       await new Promise(ok => setTimeout(ok, ${delay}));
       return { profile: ${JSON.stringify(profile())}, categories: {}, context: null };
     } }) };` }));
-  await page.goto(`${base}?lat=27.64&lon=85.285`);
+  page.errors = [];
+  page.on('pageerror', e => page.errors.push(e.message));
+  await page.goto(base + query);
   return page;
 }
 const analyse = async p => { await p.click('.ts-analyze'); await p.waitForSelector('[data-state="ready"]'); };
@@ -81,4 +83,37 @@ test('the stored landslide maps give the published class at known places, with n
   assert.deepEqual(await read(26.0, 84.0), [-1, -1, -1]);   // India: no data
   const [durham, meteor] = await read(27.69, 85.302);  // Teku: flat, only METEOR has data
   assert.equal(durham, -1); assert.ok(meteor >= 0);
+});
+
+test('links with bad coordinates explain themselves instead of crashing; reversed ones are put right', async t => {
+  await Promise.all(['?lat=abc&lon=85.3', '?lat=&lon=', '?lat=95&lon=85.3'].map(async q => {
+    const p = await open(t, 0, q);
+    assert.deepEqual(p.errors, [], q);
+    assert.match(await p.textContent('.ts-toast'), /not valid/, q);
+    assert.equal(await p.isDisabled('[data-action="analyze"]'), true, q);
+    await p.mouse.click(300, 250); await analyse(p); // the app still works
+  }));
+  const p = await open(t, 0, '?lat=85.285&lon=27.64'); await analyse(p);
+  assert.match(await shown(p), SITE);
+});
+test('opened sections and scroll position survive a change of use, and reset for a new analysis', async t => {
+  const p = await open(t); await analyse(p);
+  await p.click('.ts-more >> nth=0 >> summary');
+  await p.$eval('.ts-panel-body', e => { e.scrollTop = 150; });
+  await p.click('[data-use="agricultural"]');
+  assert.deepEqual(await p.$$eval('.ts-more', x => x.map(e => e.open)), [true, false]);
+  assert.equal(await p.$eval('.ts-panel-body', e => e.scrollTop), 150);
+  await p.mouse.click(300, 250);
+  await p.click('.ts-analyze'); await p.waitForFunction(() => window.asked.length === 2 && document.querySelector('[data-state="ready"]'));
+  assert.deepEqual(await p.$$eval('.ts-more', x => x.map(e => e.open)), [false, false]);
+});
+test('a parcel with crossing lines cannot be finished until it is corrected', async t => {
+  const p = await open(t);
+  await drawParcel(p, [[560, 320], [720, 480], [720, 320], [560, 480]]); // bow tie
+  assert.match(await p.textContent('.ts-toast'), /cross/);
+  assert.equal(await p.isVisible('[data-action="finish-draw"]'), true);
+  await p.click('[data-action="undo"]'); await p.click('[data-action="finish-draw"]');
+  await p.waitForSelector('[data-action="finish-draw"]', { state: 'hidden' });
+  await analyse(p);
+  assert.equal(await p.evaluate(() => window.asked[0].boundary.vertices.length), 3);
 });

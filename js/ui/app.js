@@ -151,12 +151,15 @@
         const mk = L.circleMarker(p, { radius: i ? 5 : 7, color: '#ffd166', weight: 2.5, fillColor: '#fff', fillOpacity: 1 }).addTo(sketchLayer);
         if (!i) mk.on('click', ev => { L.DomEvent.stopPropagation(ev); finishSketch(); });
       });
-      ref('sketchText').textContent = pts.length < 3 ? `Click corner ${pts.length + 1} of the parcel` : `${pts.length} corners · click the first corner or Finish`;
+      ref('sketchText').textContent = crosses(pts) ? 'The parcel lines cross. Undo a corner, or carry on if the shape is not finished.' : pts.length < 3 ? `Click corner ${pts.length + 1} of the parcel` : `${pts.length} corners · click the first corner or Finish`;
       root.querySelector('[data-action="finish-draw"]').disabled = pts.length < 3;
       updateControls();
     }
+    const crosses = pts => pts.length > 3 && TS.geo.polygonMetrics(pts).selfIntersects;
     function finishSketch() {
       if (!state.sketch || state.sketch.length < 3) return;
+      // Area and "inside the parcel" have no clear meaning when the outline crosses itself.
+      if (crosses(state.sketch)) { toast('The parcel lines cross each other. Undo the last corner and go around the edge in order.'); return; }
       const v = state.sketch; state.sketch = null; renderSketch(); setOutline(v);
     }
 
@@ -374,7 +377,12 @@
 
     /* ---------- optional ?lat=&lon= deep link ---------- */
     const qp = new URLSearchParams(location.search);
-    if (qp.has('lat') && qp.has('lon')) setSite(+qp.get('lat'), +qp.get('lon'));
+    if (qp.has('lat') && qp.has('lon')) {
+      const v = TS.geo.validateLocation(qp.get('lat'), qp.get('lon'));
+      if (!v.ok) toast('The coordinates in this link are not valid. Search for a place or click the map.');
+      else if (v.warnings.some(w => w.code === 'swapped')) setSite(v.lon, v.lat);
+      else setSite(v.lat, v.lon);
+    }
     updateControls();
     return { map, analyze, getState: () => state };
   };

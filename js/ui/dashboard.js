@@ -47,6 +47,10 @@
     const A = d.assessment, M = TS.suitabilityModel;
     const sel = A.uses[d.selectedUse];
     const recoTone = A.recommendation.ids.length ? A.uses[A.recommendation.ids[0]].cls.tone : 'vlow';
+    // Switching use redraws the panel: keep opened sections and the scroll position.
+    const again = panel.dataset.state === 'ready';
+    const opened = again ? [...panel.querySelectorAll('details')].map(x => x.open) : [];
+    const scrolled = again ? panel.querySelector('.ts-panel-body').scrollTop : 0;
     panel.dataset.state = 'ready';
     panel.classList.toggle('is-collapsed', !!d.collapsed);
     const item = (i, good) => `<li class="${good ? 'good' : 'bad'}"><span aria-hidden="true">${good ? '✓' : '!'}</span><div><strong>${esc(i.label)}</strong><small>${esc(i.text)}</small></div></li>`;
@@ -79,7 +83,7 @@
         <details class="ts-more"><summary>Data, method &amp; limitations</summary>
           <ul class="ts-coverage">${A.coverage.map(c => `<li class="st-${c.status}"><i></i><span>${esc(c.label)}${c.note ? `<small>${esc(c.note)}</small>` : ''}</span></li>`).join('')}</ul>
           <p class="ts-note">Weighted multi-criteria screening (model ${esc(A.modelVersion)}). Factor scores 0–100 from distance, slope, hazard-class and soil curves, combined with use-specific weights. Severe hazards (including deep modelled flooding), protected areas and missing hazard data cap the score, so good access cannot offset them. Confidence reflects data coverage and resolution.</p>
-          <p class="ts-note">Flood exposure combines distance and height above mapped rivers with a regional 1-in-100-year river flood model (METEOR, ~90 m); flash floods, debris flows, small streams and urban drainage are not modelled. Not assessed: seismic hazard (all of Nepal is high-seismic), groundwater, legal title and zoning. The WRRDC landslide map is no longer used, so landslide susceptibility relies on METEOR (2020, ~90 m) only.</p>
+          <p class="ts-note">Flood exposure combines distance and height above mapped rivers with a regional 1-in-100-year river flood model (METEOR, ~90 m); flash floods, debris flows, small streams and urban drainage are not modelled. Not assessed: seismic hazard (all of Nepal is high-seismic), groundwater, legal title and zoning. Landslide susceptibility takes the worse of a rainfall map (Durham University 2024, METEOR where it has no data) and an earthquake map (METEOR 2020).</p>
           <p class="ts-note"><a href="https://github.com/sandipism/terrascope/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">Full methodology, weights and thresholds</a></p>
         </details>
         <div class="ts-actions">
@@ -89,6 +93,8 @@
         </div>
         <p class="ts-disclaimer">Preliminary suitability screening from public data. Not an engineering certification, site investigation or regulatory approval.</p>
       </div>`;
+    panel.querySelectorAll('details').forEach((x, i) => { x.open = !!opened[i]; });
+    panel.querySelector('.ts-panel-body').scrollTop = scrolled;
   }
 
   TS.dashboard = { render, loading, error, ring };

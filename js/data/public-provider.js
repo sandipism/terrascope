@@ -443,6 +443,18 @@
   }
   const lines0 = a => a.lines.length || a.subs.length || a.plants.length;
 
+  /* A long road or railway is mapped in several pieces: list a named project once, at its nearest piece.
+     Unnamed features stay separate, since they may be different projects. items: sorted by distance. */
+  function nearestOfEach(items) {
+    const seen = new Set();
+    return items.filter(i => {
+      const name = i.name || i.ref;
+      if (!name) return true;
+      const key = [i.source, i.mode, i.status, name.trim().toLowerCase()].join('|');
+      return !seen.has(key) && !!seen.add(key);
+    });
+  }
+
   /* Planned / under-construction features (OSM) and the national register, measured against the site. */
   function analyseFuture(fut, reg, site, measure, method) {
     const cfg = method.future;
@@ -460,7 +472,7 @@
       const d = haversineM(site, [p.lat, p.lon]);
       return { source: 'register', mode: p.type, status: p.status, what: '', name: p.name, d, direction: TS.analysis.terrain.compass((Math.atan2((p.lon - site[1]) * Math.cos(site[0] * Math.PI / 180), p.lat - site[0]) * 180 / Math.PI + 360) % 360), summary: p.summary, url: p.source, checked: p.checked, radiusKm: p.radiusKm || 0, inFootprint: false, inInfluence: d <= (p.radiusKm || 0) * 1000, precision: p.precision };
     }).filter(p => p.d <= cfg.registerAlertKm * 1000 || p.inInfluence);
-    return items.concat(registered).sort((a, b) => a.d - b.d);
+    return nearestOfEach(items.concat(registered).sort((a, b) => a.d - b.d));
   }
   const futureLabel = i => (i.source === 'register' ? i.name : `${MODE_LABEL[i.mode] || 'Project'} ${STATUS_LABEL[i.status] || i.status}${i.what ? ` (${i.what})` : ''}${i.name ? ` · ${i.name}` : i.ref ? ` · ${i.ref}` : ''}`);
 
@@ -617,6 +629,7 @@
 
   TS.providers = TS.providers || {};
   TS.providers.combineLandslide = combineLandslide;
+  TS.providers.nearestOfEach = nearestOfEach;
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
     const steps = ['Locating the site', 'Loading terrain, hazard, soil and map data', 'Searching a wider area', 'Measuring distances and slopes', 'Scoring suitability'];

@@ -125,3 +125,10 @@ test('stray pixels do not count as a nearby class, but larger or combined areas 
   assert.equal(h([0, 1, 0, 0, 0], 100, 0.03), 1);
   assert.equal(h([0, 0, 0, 0, 0], 100, 0.03), -1);
 });
+
+test('a named project mapped in pieces is listed once at its nearest piece; unnamed ones stay separate', () => {
+  const { nearestOfEach } = load().providers;
+  const it = (d, name, more) => ({ source: 'osm', mode: 'highway', status: 'construction', name, d, ...more });
+  const out = nearestOfEach([it(200, ''), it(300, ''), it(2000, 'Expressway'), it(2010, 'expressway '), it(2500, 'Expressway', { status: 'proposed' }), it(3000, '', { ref: 'F1' }), it(3100, '', { ref: 'F1' })]);
+  assert.deepEqual(Array.from(out, i => i.d), [200, 300, 2000, 2500, 3000]);
+});
