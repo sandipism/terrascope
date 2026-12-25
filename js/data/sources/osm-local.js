@@ -13,24 +13,45 @@
   const tiles = new Map();
   let facilitiesPromise = null;
 
-  const getJson = async (url, { optional = false } = {}) => {
-    const res = await fetch(url, { cache: 'default' });
-    if (res.status === 404 && optional) return null;
-    if (!res.ok) throw new Error(`osm-local ${res.status}`);
-    return res.json();
+  const fallbacks = () => ((TS.method && TS.method.osmData && TS.method.osmData.fallbacks) || []).map(b => b.replace(/\/?$/, '/'));
+
+  /* Reads one file from the main location or, if that refuses or fails, from the fallback copies.
+     Only a 404 means "no such file": a 403 or 5xx says nothing about the data. */
+  const getJson = async (path, { optional = false } = {}) => {
+    let error;
+    for (const root of [base, ...fallbacks()]) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
+        const res = await fetch(root + path, { cache: 'default', signal: controller.signal });
+        if (res.status === 404 && optional) return null;
+        if (!res.ok) throw new Error(`osm-local ${res.status}`);
+        return await res.json();
+      } catch (e) { error = e; } finally { clearTimeout(timer); }
+    }
+    throw error;
   };
+
+  /* Keeps a promise in a cache, but forgets it if it fails, so one bad download is retried next time. */
+  function keep(cache, key, load) {
+    if (!cache.has(key)) {
+      const p = load();
+      cache.set(key, p);
+      p.catch(() => { if (cache.get(key) === p) cache.delete(key); });
+    }
+    return cache.get(key);
+  }
 
   /* Resolves with the manifest, or null when no data is published (then use Overpass). */
   function ready(dataBase) {
     if (dataBase && dataBase !== base) { base = dataBase.replace(/\/?$/, '/'); manifestPromise = null; tiles.clear(); facilitiesPromise = null; }
-    if (!manifestPromise) manifestPromise = getJson(base + 'manifest.json', { optional: true }).catch(() => null);
+    if (!manifestPromise) manifestPromise = getJson('manifest.json', { optional: true }).catch(() => { manifestPromise = null; return null; });
     return manifestPromise;
   }
 
   function tile(ix, iy) {
     const key = `${ix}_${iy}`;
-    if (!tiles.has(key)) tiles.set(key, getJson(`${base}t/${key}.json`, { optional: true }).then(t => (t && t.ways) || []));
-    return tiles.get(key);
+    return keep(tiles, key, () => getJson(`t/${key}.json`, { optional: true }).then(t => (t && t.ways) || []));
   }
 
   const dist = (lat0, lon0) => {
@@ -78,7 +99,7 @@
   /* rules: [{ test(tags) -> bool, radius }]. Returns Overpass-style node / way-with-center elements. */
   async function points(lat, lon, rules, dataBase) {
     if (!rules.length || !(await ready(dataBase))) return null;
-    if (!facilitiesPromise) facilitiesPromise = getJson(base + 'facilities.json');
+    if (!facilitiesPromise) facilitiesPromise = getJson('facilities.json').catch(e => { facilitiesPromise = null; throw e; });
     const all = await facilitiesPromise;
     const d = dist(lat, lon);
     const out = [];
@@ -107,9 +128,8 @@
     const meta = await ready(dataBase);
     if (!meta || !meta.landuse) return null;
     const key = `${Math.floor(lon / 0.1)}_${Math.floor(lat / 0.1)}`;
-    if (!landTiles.has(key)) landTiles.set(key, getJson(`${base}lu/${key}.json`, { optional: true }).then(t => (t && t.areas) || []));
     const hits = [];
-    (await landTiles.get(key)).forEach(([tags, area, polys]) => {
+    (await keep(landTiles, key, () => getJson(`lu/${key}.json`, { optional: true }).then(t => (t && t.areas) || []))).forEach(([tags, area, polys]) => {
       if (polys.some(([outer, ...holes]) => inRing(outer, lat, lon) && !holes.some(h => inRing(h, lat, lon)))) hits.push({ tags, area });
     });
     return hits.sort((a, b) => a.area - b.area).map(h => h.tags);
@@ -126,8 +146,7 @@
       for (let iy = Math.floor(b.s / T); iy <= Math.floor(b.n / T); iy++) {
         if (jobs.length >= 80) break;
         const key = `${kind}/${ix}_${iy}`;
-        if (!layerCache.has(key)) layerCache.set(key, getJson(`${base}${key}.json`, { optional: true }).then(t => t || {}));
-        jobs.push(layerCache.get(key));
+        jobs.push(keep(layerCache, key, () => getJson(`${key}.json`, { optional: true }).then(t => t || {})));
       }
     return Promise.all(jobs);
   }

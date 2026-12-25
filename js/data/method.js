@@ -13,12 +13,17 @@
   'use strict';
 
   TS.method = {
-    version: '2.4-draft',
+    version: '2.5-draft',
     reviewedBy: null, // e.g. 'Name, role, date' once you have reviewed this file
 
     /* Where the pre-built OpenStreetMap files live (see tools/build_osm_data.py). When they are
        published, lookups use them and Overpass is only the fallback. Point `base` at a CDN if hosted elsewhere. */
-    osmData: { base: 'https://cdn.jsdelivr.net/gh/sandipism/terrascope@osm-data/data/osm/' },
+    osmData: {
+      base: 'https://cdn.jsdelivr.net/gh/sandipism/terrascope@osm-data/data/osm/',
+      // Second copy of the same files, used for any file the first refuses. The data is larger than jsDelivr's
+      // 50 MB package limit, so jsDelivr sometimes answers 403 for a file it has not cached.
+      fallbacks: ['https://raw.githubusercontent.com/sandipism/terrascope/osm-data/data/osm/']
+    },
 
     terrain: {
       // Terrain Tiles (Terrarium encoding), zoom 14 ≈ 8.5 m pixels at Nepal's latitude.
@@ -85,6 +90,10 @@
 
     roads: {
       radii: [500, 3000],
+      // Main roads (tertiary or larger) are searched on their own when the first search finds none, so a
+      // village track nearby does not end the search. Should reach the end of curves.majorRoad (10 km).
+      majorRadii: [3000, 10000],
+      major: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'],
       // OSM highway values treated as roads a vehicle can normally use
       motorable: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
         'service', 'living_street', 'road', 'track',
@@ -137,6 +146,17 @@
       minAreaM2: 300,    // ignore smaller patches (verges, traffic islands)
       listCount: 5,      // how many to list in the report
       largeAreaM2: 2000  // areas at least this size are counted separately in the summary
+    },
+
+    /* River-flood depth, 1-in-100-year: METEOR (Fathom), copied into data/flood (see its README).
+       Class order matters: 0 dry, 1–4 deeper, 5 permanent water. */
+    floodMap: {
+      tiles: './data/flood/{z}/{x}/{y}.png', tileSize: 512, maxZoom: 10,
+      nearbyM: 120, // about one cell of the source map: closer than this to a mapped flood is "at the edge"
+      classes: [
+        { label: 'No river flooding modelled' }, { label: 'under 0.5 m', rgb: [179, 229, 252] }, { label: '0.5–1 m', rgb: [79, 195, 247] },
+        { label: '1–2 m', rgb: [2, 136, 209] }, { label: 'over 2 m', rgb: [1, 87, 155] }, { label: 'permanent water', rgb: [120, 144, 156] }
+      ]
     },
 
     /* Landslide susceptibility maps, read in order; the first readable map leads the summary.

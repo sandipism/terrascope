@@ -89,7 +89,21 @@
     };
   }
 
-  function waterResult(osm, measure, dem, method) {
+  const floodValue = (c, method) => (c === 0 ? 'No river flooding modelled' : c === 5 ? 'Permanent water' : `Flooded, ${method.floodMap.classes[c].label} deep`);
+  function floodMapFacts(floodRes, method) {
+    const f = floodRes.status === 'fulfilled' ? floodRes.value : null;
+    if (!f || !f.covered) return [{ label: 'Modelled river flood, 1-in-100-year (METEOR)', value: 'Not available', note: f ? 'The map does not cover this place.' : (floodRes.reason && floodRes.reason.message) || '' }];
+    return [
+      { label: 'Modelled river flood, 1-in-100-year (METEOR)', value: floodValue(f.site, method), note: 'Regional model on a grid of about 90 m. It leaves out small streams, flash floods, debris flows and urban drainage, so "none" does not mean safe.' },
+      { label: `Deepest modelled flood within ${method.floodMap.nearbyM} m`, value: floodValue(f.nearby, method) }
+    ];
+  }
+  const floodEvidence = ok => ({
+    label: 'METEOR river flood map', detail: 'METEOR Project (Fathom framework), 2019 · 1-in-100-year depth, about 90 m · ODbL · tiles prepared by the Khola project (doi:10.5281/zenodo.25592973)',
+    url: 'https://maps.meteor-project.org/map/flood-npl/', connected: ok
+  });
+
+  function waterResult(osm, measure, dem, method, floodRes) {
     const facts = [];
     let nearestAll = null;
     method.waterways.kinds.forEach(kind => {
@@ -115,7 +129,9 @@
       }
     }
     if (nearestAll && nearestAll.distance < 1) observations.push('A mapped waterway touches or crosses the site.');
-    facts.push({ label: 'Mapped flood hazard zones', value: 'Not connected', note: 'No flood hazard map is connected yet.' });
+    facts.push(...floodMapFacts(floodRes, method));
+    const fm = floodRes.status === 'fulfilled' && floodRes.value.covered ? floodRes.value : null;
+    if (fm && fm.site) observations.push(`The site is inside the modelled 1-in-100-year river flood area (${floodValue(fm.site, method).toLowerCase()}).`);
     return {
       status: nearestAll ? 'available' : 'none-found',
       basis: 'OpenStreetMap waterways',
@@ -123,7 +139,7 @@
         ? `The nearest mapped waterway is a ${nearestAll.kind.label.toLowerCase()}${nearestAll.feature.name ? ` (${nearestAll.feature.name})` : ''}, ${fmtD(nearestAll.distance)}${nearestAll.distance >= 1 ? ` to the ${nearestAll.direction}` : ''} (straight line${measure.fromOutline ? ' from the outline' : ''}).`
         : `No river, stream, canal or drain is mapped within ${fmtD(osm.searched.waterways)}. Small streams and drains are often unmapped.`,
       facts, observations,
-      evidence: osmEvidence(osm, 'waterway=river, stream, canal, drain, ditch'),
+      evidence: osmEvidence(osm, 'waterway=river, stream, canal, drain, ditch').concat([floodEvidence(!!fm)]),
       resolution: 'Waterway lines are approximate centrelines; river banks and seasonal channel width are not represented.'
     };
   }
@@ -144,7 +160,7 @@
     } else {
       facts.push({ label: 'Nearest mapped road', value: `None within ${fmtD(osm.searched.roads)}` });
     }
-    facts.push({ label: 'Nearest tertiary or larger road', value: nMajor ? `${fmtD(nMajor.distance)} · ${label(nMajor.feature)}${nMajor.feature.name ? ` (${nMajor.feature.name})` : ''}` : `None within ${fmtD(osm.searched.roads)}` });
+    facts.push({ label: 'Nearest tertiary or larger road', value: nMajor ? `${fmtD(nMajor.distance)} · ${label(nMajor.feature)}${nMajor.feature.name ? ` (${nMajor.feature.name})` : ''}` : osm.majorComplete ? `None within ${fmtD(osm.searched.majorRoads)}` : `None within ${fmtD(osm.searched.majorRoads)}; the wider search failed` });
     return {
       status: any ? 'available' : 'none-found',
       basis: 'OpenStreetMap roads',
@@ -469,15 +485,15 @@
     const points = [];
     if (inc) inc.incidents.forEach(i => points.push({ coord: i.coord, kind: 'incident', label: '', title: `${i.hazard}, ${i.date || 'undated'}`, detail: `${i.title}${i.approximate ? ' (approximate location)' : ''}` }));
     if (!osm) return { lines: [], areas: [], points };
-    osm.items.forEach(item => {
+    if (osm.facilities) osm.items.forEach(item => {
       const list = osm.facilities[item.id] || [];
       const n = list.length ? measure.nearest(list, { fromOutline: false }) : null;
       list.slice(0, 60).forEach(f => points.push({ coord: f.coord, kind: item.group, label: n && n.feature === f ? item.label : '', name: f.name, type: item.label }));
     });
     return {
-      areas: osm.openSpaces.map(o => ({ ring: o.ring, label: `${method.openSpace.typeLabels[o.type] || 'Open area'}${o.name ? ` · ${o.name}` : ''} · ${TS.units.format(o.area, 0)} m²` })),
-      lines: osm.roads.map(r => ({ coords: r.coords, kind: 'road', name: r.name, major: /^(motorway|trunk|primary|secondary|tertiary)/.test(r.highway) }))
-        .concat(osm.waterways.map(w => ({ coords: w.coords, kind: 'water', name: w.name }))),
+      areas: (osm.openSpaces || []).map(o => ({ ring: o.ring, label: `${method.openSpace.typeLabels[o.type] || 'Open area'}${o.name ? ` · ${o.name}` : ''} · ${TS.units.format(o.area, 0)} m²` })),
+      lines: (osm.roads || []).map(r => ({ coords: r.coords, kind: 'road', name: r.name, major: /^(motorway|trunk|primary|secondary|tertiary)/.test(r.highway) }))
+        .concat((osm.waterways || []).map(w => ({ coords: w.coords, kind: 'water', name: w.name }))),
       points
     };
   }
@@ -514,7 +530,16 @@
       } : null;
     } else P.landslide = null;
 
-    if (osm) {
+    /* One OpenStreetMap download can fail while the other works: report them separately. */
+    P.sources.amenities = P.sources.osm;
+    if (osm && osm.linesError) P.sources.osm = osm.linesError.message || 'failed';
+    if (osm && osm.facilitiesError) P.sources.amenities = osm.facilitiesError.message || 'failed';
+
+    const fm = val('floodmap');
+    P.floodMap = fm && fm.covered ? { site: fm.site, nearby: fm.nearby, nearbyM: method.floodMap.nearbyM, labels: method.floodMap.classes.map(c => c.label) } : null;
+
+    P.water = null; P.roads = null; P.facilities = null; P.openSpace = null;
+    if (osm && osm.roads) {
       const water = {};
       method.waterways.kinds.forEach(kind => {
         const list = osm.waterways.filter(w => w.kind === kind.id);
@@ -529,8 +554,14 @@
       P.roads = {
         nearest: nr ? { d: nr.distance, cls: nr.feature.highway, surface: nr.feature.tags.surface || null, name: nr.feature.name } : null,
         major: nm ? { d: nm.distance, cls: nm.feature.highway, name: nm.feature.name } : null,
-        searchedM: osm.searched.roads
+        searchedM: osm.searched.roads,
+        majorSearchedM: osm.searched.majorRoads,
+        majorComplete: osm.majorComplete // false: the wider search failed, so "none found" means "unknown"
       };
+      const os = osm.openSpaces.map(o => ({ area: o.area, d: measure.toArea(o.ring).distance })).sort((a, b) => a.d - b.d);
+      P.openSpace = { nearest: os[0] || null, nearestLarge: os.find(o => o.area >= method.openSpace.largeAreaM2) || null, searchedM: osm.searched.openSpaces };
+    }
+    if (osm && osm.facilities) {
       P.facilities = {};
       osm.items.forEach(item => {
         const list = osm.facilities[item.id] || [];
@@ -538,9 +569,7 @@
         const within2km = list.filter(f => measure.toPoint(f.coord, false).distance <= 2000).length;
         P.facilities[item.id] = { d: n ? n.distance : null, name: n ? n.feature.name : null, count2km: within2km, searchedM: osm.searched[item.id] };
       });
-      const os = osm.openSpaces.map(o => ({ area: o.area, d: measure.toArea(o.ring).distance })).sort((a, b) => a.d - b.d);
-      P.openSpace = { nearest: os[0] || null, nearestLarge: os.find(o => o.area >= method.openSpace.largeAreaM2) || null, searchedM: osm.searched.openSpaces };
-    } else { P.water = null; P.roads = null; P.facilities = null; P.openSpace = null; }
+    }
 
     const inc = val('incidents');
     if (inc) {
@@ -592,7 +621,7 @@
         progress({ step: 1, total: steps.length, label: steps[1] });
         let pass2 = false;
         const infra = TS.sources.infrastructure;
-        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes, luRes, powerRes, futureRes, regRes] = await Promise.allSettled([
+        const [demRes, osmRes, lsRes, incRes, soilRes, sgRes, luRes, powerRes, futureRes, regRes, floodRes] = await Promise.allSettled([
           radius > 3000 ? Promise.reject(new Error('The outline is too far from the site point for terrain analysis.'))
             : TS.sources.terrainTiles.loadDem(site[0], site[1], radius, { zoom: method.terrain.tileZoom, url: opts.terrainUrl }),
           TS.sources.overpass.fetchContext(site[0], site[1], method, {
@@ -608,7 +637,8 @@
           TS.sources.overpass.fetchLandUse(site[0], site[1]),
           infra.load('power', infra.boundsAround(site[0], site[1], method.power.searchM)),
           infra.load('future', infra.boundsAround(site[0], site[1], method.future.searchM)),
-          infra.register()
+          infra.register(),
+          TS.sources.floodMap.read(site[0], site[1], outline, method.floodMap)
         ]);
         progress({ step: 3, total: steps.length, label: steps[3] });
 
@@ -627,16 +657,23 @@
 
         const measure = TS.analysis.proximity.createMeasurer(site, outline);
         measure.fromOutline = !!outline;
-        if (osm) {
-          categories.waterways = waterResult(osm, measure, terrain ? dem : null, method);
+        const linesOk = !!(osm && osm.roads), facilitiesOk = !!(osm && osm.facilities);
+        if (linesOk) {
+          categories.waterways = waterResult(osm, measure, terrain ? dem : null, method, floodRes);
           categories.roads = roadResult(osm, measure, method);
+          categories.openspace = openSpaceResult(osm, measure, method);
+        } else {
+          ['waterways', 'roads', 'openspace'].forEach(id => { categories[id] = unavailable(osm ? osm.linesError : osmRes.reason, 'OpenStreetMap data'); });
+          categories.waterways.facts = floodMapFacts(floodRes, method);
+          categories.waterways.evidence = [floodEvidence(floodRes.status === 'fulfilled' && floodRes.value.covered)];
+        }
+        if (facilitiesOk) {
           categories.health = facilityResult('health', osm, measure, 'Health facilities');
           categories.education = facilityResult('education', osm, measure, 'Schools and colleges');
           categories.emergency = facilityResult('emergency', osm, measure, 'Emergency services');
-          categories.openspace = openSpaceResult(osm, measure, method);
           categories.everyday = facilityResult('everyday', osm, measure, 'Everyday services');
         } else {
-          ['waterways', 'roads', 'health', 'education', 'emergency', 'openspace', 'everyday'].forEach(id => { categories[id] = unavailable(osmRes.reason, 'OpenStreetMap data'); });
+          ['health', 'education', 'emergency', 'everyday'].forEach(id => { categories[id] = unavailable(osm ? osm.facilitiesError : osmRes.reason, 'OpenStreetMap data'); });
         }
         const inc = incRes.status === 'fulfilled' ? incRes.value : null;
         categories.landslide = lsRes.status === 'fulfilled' ? landslideResult(lsRes.value, method) : unavailable(lsRes.reason, 'The landslide susceptibility map');
@@ -654,7 +691,7 @@
         } else categories.future = unavailable(futureRes.reason, 'Planned project data');
 
         progress({ step: 4, total: steps.length, label: steps[4] });
-        const settled = { dem: demRes, osm: osmRes, landslide: lsRes, incidents: incRes, narc: soilRes, soilgrids: sgRes, landuse: luRes, power: powerRes, future: futureRes };
+        const settled = { dem: demRes, osm: osmRes, landslide: lsRes, incidents: incRes, narc: soilRes, soilgrids: sgRes, landuse: luRes, power: powerRes, future: futureRes, floodmap: floodRes };
         return {
           provider: { id: 'public', label, isLive: true, methodVersion: method.version, methodReviewedBy: method.reviewedBy },
           categories,

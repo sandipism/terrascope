@@ -23,6 +23,9 @@
         url: 'https://maps.meteor-project.org/mapproxy/NPL_Landslides-nobg-trans/wmts/rainfall-triggered-landslide-susceptibility/webmercator/{z}/{x}/{y}.png',
         attribution: 'Landslide susceptibility: METEOR (ODbL)',
         legend: [['Very low', '#cbcbcb'], ['Low', '#ffd43a'], ['Medium', '#fcaa8f'], ['High', '#bc9800'], ['Very high', '#a87075']] },
+      { id: 'flood', label: 'River flood, 1-in-100-year', kind: 'tiles', opacity: 0.7, maxNativeZoom: 11, tileSize: 512, zoomOffset: -1, minNativeZoom: 5,
+        url: './data/flood/{z}/{x}/{y}.png', attribution: 'River flood depth: METEOR (ODbL), tiles by Khola',
+        legend: [['Under 0.5 m', '#b3e5fc'], ['0.5–1 m', '#4fc3f7'], ['1–2 m', '#0288d1'], ['Over 2 m', '#01579b'], ['Permanent water', '#78909c']] },
       { id: 'hillshade', label: 'Terrain shading', kind: 'tiles', opacity: 0.45, maxNativeZoom: 16,
         url: `${ESRI}/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}`, attribution: 'Hillshade © Esri' },
       { id: 'roads', label: 'Roads & waterways', kind: 'context', needsAnalysis: true },
@@ -35,6 +38,6 @@
       { id: 'projects', label: 'Major projects (national register)', kind: 'register',
         legend: [['Under construction', '#e8590c'], ['Proposed', '#1c7ed6'], ['Area likely affected (approximate)', 'rgba(28,126,214,.25)']] }
     ],
-    unavailableOverlays: ['Flood hazard map: no reliable public flood map is available for Nepal-wide use']
+    unavailableOverlays: ['The flood map is a regional model (~90 m). It leaves out small streams, flash floods and urban drainage']
   };
 })(window.TerraScope = window.TerraScope || {});

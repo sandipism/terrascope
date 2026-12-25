@@ -26,6 +26,8 @@ js/suitability/engine.js      Scoring engine
 js/data/public-provider.js    Runs all data sources, builds the site profile
 js/data/sources/*             Terrain Tiles, OpenStreetMap/Overpass, METEOR, BIPAD, NARC, SoilGrids
 js/data/analysis/*            Slope/terrain statistics, distances
+data/flood/                   River flood depth tiles (METEOR, ODbL; see its README)
+tests/                        Automated tests (npm install, then npm test)
 js/data/method.js             Data-source settings (radii, relays, layers)
 docs/METHODOLOGY.md           Scoring method, thresholds, sources, limitations
 ```
@@ -37,6 +39,31 @@ METEOR landslide maps and NARC soil (both via the Cloudflare relay on the `data-
 only answers sandip-acharya.com.np and local files), BIPAD incident API, ISRIC SoilGrids (WCS).
 Basemaps: Esri World Imagery (satellite), OpenStreetMap, Esri World Topo. Google imagery is only
 possible through Google's official Map Tiles API with your own key (`googleMapsKey` in `map-config.js`).
+
+## Changes in 2.5
+
+Scores change in this version; compare reports only within one version.
+
+- **River flood map:** METEOR's modelled 1-in-100-year flood depth, prepared by the
+  [Khola](https://github.com/bisheshkhanal036-afk/khola) project and stored here in `data/flood`. It is scored,
+  warned about and available as a map overlay. Building uses are capped inside the mapped flood area.
+- **Flood:** the worse of river and stream counts; missing flood data is warned about and capped.
+- **Main roads** are searched to 10 km. Before, "none within 500 m" scored 95/100.
+- **Substations** can only lower housing scores, never raise them.
+- **Panel and report** always show the site that was analysed, and a parcel is dropped when the site leaves it.
+- **Data loading:** files jsDelivr refuses (the data is over its 50 MB package limit) are read from GitHub instead, and
+  roads and rivers survive a facilities failure, and the reverse.
+- **Landslide map down:** a warning says that the score is a rough estimate from slope.
+- The flood map needs the app to be served over http(s); opened as a local file it is reported as unavailable.
+
+## Tests
+
+```bash
+npm install && npx playwright install chromium
+npm test
+```
+
+`npm run test:unit` runs the scoring and data tests without a browser.
 
 ## Changes in 2.4
 

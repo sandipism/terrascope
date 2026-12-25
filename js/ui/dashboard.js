@@ -78,14 +78,14 @@
         </details>
         <details class="ts-more"><summary>Data, method &amp; limitations</summary>
           <ul class="ts-coverage">${A.coverage.map(c => `<li class="st-${c.status}"><i></i><span>${esc(c.label)}${c.note ? `<small>${esc(c.note)}</small>` : ''}</span></li>`).join('')}</ul>
-          <p class="ts-note">Weighted multi-criteria screening (model ${esc(A.modelVersion)}). Factor scores 0–100 from distance, slope, hazard-class and soil curves, combined with use-specific weights. Severe hazards, protected areas and missing hazard data cap the score, so good access cannot offset them. Confidence reflects data coverage and resolution.</p>
-          <p class="ts-note">Not assessed: flood hazard maps (proxies used instead), seismic hazard (all of Nepal is high-seismic), groundwater, legal title and zoning. The WRRDC landslide map is no longer used, so landslide susceptibility relies on METEOR (2020, ~90 m) only.</p>
+          <p class="ts-note">Weighted multi-criteria screening (model ${esc(A.modelVersion)}). Factor scores 0–100 from distance, slope, hazard-class and soil curves, combined with use-specific weights. Severe hazards (including deep modelled flooding), protected areas and missing hazard data cap the score, so good access cannot offset them. Confidence reflects data coverage and resolution.</p>
+          <p class="ts-note">Flood exposure combines distance and height above mapped rivers with a regional 1-in-100-year river flood model (METEOR, ~90 m); flash floods, debris flows, small streams and urban drainage are not modelled. Not assessed: seismic hazard (all of Nepal is high-seismic), groundwater, legal title and zoning. The WRRDC landslide map is no longer used, so landslide susceptibility relies on METEOR (2020, ~90 m) only.</p>
           <p class="ts-note"><a href="https://github.com/sandipism/terrascope/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">Full methodology, weights and thresholds</a></p>
         </details>
         <div class="ts-actions">
           <button type="button" class="ts-btn is-primary" data-action="report">Download report</button>
           <button type="button" class="ts-btn" data-action="new-site">New site</button>
-          ${d.outline ? '<button type="button" class="ts-btn" data-action="clear-outline">Remove parcel</button>' : ''}
+          ${d.hasParcel ? '<button type="button" class="ts-btn" data-action="clear-outline">Remove parcel</button>' : ''}
         </div>
         <p class="ts-disclaimer">Preliminary suitability screening from public data. Not an engineering certification, site investigation or regulatory approval.</p>
       </div>`;

@@ -6,7 +6,6 @@
    it fails until that is fixed (the overlay can still be displayed on the map as plain images). */
 (function (TS) {
   'use strict';
-  const SIZE = 256;
 
   let RELAY = null; // set from method.landslide.relay; prefix to which the target URL is appended
   const via = url => (RELAY && /^https?:/.test(url) ? RELAY + encodeURIComponent(url) : url);
@@ -24,7 +23,7 @@
     return Number.isFinite(v) ? v : null;
   }
 
-  async function loadTiles(template, lat, lon, radiusM, zoom, signal) {
+  async function loadTiles(template, lat, lon, radiusM, zoom, signal, { size: SIZE = 256 } = {}) {
     const tc = TS.sources.terrainTiles.tileCoords;
     const a = TS.geo.fromLocal([lat, lon], -radiusM, radiusM), b = TS.geo.fromLocal([lat, lon], radiusM, -radiusM);
     const p = tc(a[0], a[1], zoom), q = tc(b[0], b[1], zoom);
@@ -46,7 +45,7 @@
       }
     }
     await Promise.all(jobs);
-    return function rgbaAt(la, lo) {
+    const rgbaAt = (la, lo) => {
       const t = tc(la, lo, zoom);
       const tx = Math.floor(t.x), ty = Math.floor(t.y);
       const data = tiles.get(`${tx}/${ty}`);
@@ -55,6 +54,7 @@
       const i = (py * SIZE + px) * 4;
       return [data[i], data[i + 1], data[i + 2], data[i + 3]];
     };
+    return { rgbaAt, tileCount: tiles.size };
   }
 
   function classify(rgba, classes) {
@@ -68,7 +68,7 @@
   }
 
   async function readMap(m, lat, lon, radiusM, signal) {
-    const [value, rgbaAt] = await Promise.all([
+    const [value, { rgbaAt }] = await Promise.all([
       m.featureInfo ? featureValue(m.featureInfo, lat, lon, signal) : Promise.resolve(null),
       loadTiles(m.tiles, lat, lon, radiusM, m.maxZoom, signal)
     ]);
@@ -113,5 +113,5 @@
   }
 
   TS.sources = TS.sources || {};
-  TS.sources.landslide = { screen, classify };
+  TS.sources.landslide = { screen, classify, loadTiles };
 })(window.TerraScope = window.TerraScope || {});

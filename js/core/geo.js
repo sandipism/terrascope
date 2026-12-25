@@ -250,6 +250,6 @@
 
   TS.geo = {
     NEPAL, isInNepal, parseCoordinate, splitPair, validateLocation, formatCoord, formatPoint,
-    toLocal, fromLocal, polygonMetrics, parseBoundaryText, sampleOutline, toGeoJSON
+    toLocal, fromLocal, polygonMetrics, pointInPolygon, parseBoundaryText, sampleOutline, toGeoJSON
   };
 })(window.TerraScope = window.TerraScope || {});
