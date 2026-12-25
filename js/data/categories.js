@@ -23,7 +23,7 @@
     },
     {
       id: 'landslide', group: 'hazard', title: 'Landslide susceptibility', icon: '⛰', tone: 'slope',
-      summary: 'WRRDC and METEOR susceptibility maps',
+      summary: 'Durham University and METEOR susceptibility maps',
       checks: 'The landslide susceptibility class mapped at the site, and the classes in the surrounding area, from published susceptibility maps of Nepal.',
       uncertainty: 'Susceptibility maps are relative, regional models built on gridded data. They do not predict individual landslides and do not account for local cuts, retaining walls, drainage or construction since the map was made.',
       questions: [

@@ -14,7 +14,7 @@
 (function (TS) {
   'use strict';
 
-  const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // METEOR classes Very low … Very high
+  const LANDSLIDE_CLASS_SCORE = [100, 80, 55, 25, 5]; // map classes Very low … Very high
 
   TS.suitabilityModel = {
     version: '2.3-draft',

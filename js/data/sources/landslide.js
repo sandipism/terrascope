@@ -66,6 +66,17 @@
     return bestD < 40 ? best : -1;
   }
 
+  /* Highest class that, together with any higher ones, covers at least minShare of the surroundings.
+     Where nothing reaches that share, the lowest class present; -1 = no data. */
+  function highestClass(counts, area, minShare = 0) {
+    let sum = 0;
+    for (let i = counts.length - 1; i >= 0; i--) {
+      sum += counts[i];
+      if (sum && sum >= minShare * area) return i;
+    }
+    return counts.findIndex(n => n > 0);
+  }
+
   async function readMap(m, lat, lon, radiusM, signal) {
     const [value, { rgbaAt }] = await Promise.all([
       m.featureInfo ? featureValue(m.featureInfo, lat, lon, signal) : Promise.resolve(null),
@@ -73,16 +84,16 @@
     ]);
     const classIndex = classify(rgbaAt(lat, lon), m.classes);
     const counts = m.classes.map(() => 0);
-    let total = 0;
+    let total = 0, area = 0;
     for (let x = -radiusM; x <= radiusM; x += 25) {
       for (let y = -radiusM; y <= radiusM; y += 25) {
         if (Math.hypot(x, y) > radiusM) continue;
+        area++;
         const c = classify(rgbaAt(...TS.geo.fromLocal([lat, lon], x, y)), m.classes);
         if (c >= 0) { counts[c]++; total++; }
       }
     }
-    let highestIndex = -1;
-    counts.forEach((n, i) => { if (n) highestIndex = i; });
+    const highestIndex = highestClass(counts, area, m.minNearbyShare);
     return { value, classIndex, shares: counts.map(n => (total ? n / total : 0)), highestIndex, samples: total };
   }
 
@@ -112,5 +123,5 @@
   }
 
   TS.sources = TS.sources || {};
-  TS.sources.landslide = { screen, classify, loadTiles };
+  TS.sources.landslide = { screen, classify, loadTiles, highestClass };
 })(window.TerraScope = window.TerraScope || {});

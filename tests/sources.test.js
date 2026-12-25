@@ -104,3 +104,24 @@ test('flood tiles for the whole of Nepal are in the repository', () => {
     assert.ok(fs.existsSync(path.join(ROOT, `data/flood/10/${Math.floor(t.x)}/${Math.floor(t.y)}.png`)), `${la},${lo}`);
   });
 });
+
+/* landslide maps: Durham first, METEOR rainfall only in its gaps */
+test('rainfall landslide class: Durham where it has data, METEOR where it has none or fails', () => {
+  const TS = load(), r = (classIndex, highestIndex) => ({ classIndex, highestIndex });
+  const mix = (...a) => TS.providers.combineLandslide(...a, TS.method);
+  let L = mix(r(1, 2), r(4, 4), r(2, 3));
+  assert.deepEqual([L.rain, L.rainNearby, L.rainSource, L.quake, L.quakeNearby], [1, 2, 'Durham', 2, 3]);
+  L = mix(r(-1, 3), r(0, 4), r(0, 0)); // flat plot, slope nearby
+  assert.deepEqual([L.rain, L.rainNearby, L.rainSource], [0, 3, 'METEOR']);
+  L = mix(null, r(1, 4), null);        // Durham could not be read
+  assert.deepEqual([L.rain, L.rainNearby, L.rainSource, L.quake], [1, 4, 'METEOR', null]);
+  assert.equal(mix(r(-1, -1), r(-1, -1), null), null);
+});
+test('stray pixels do not count as a nearby class, but larger or combined areas do', () => {
+  const h = load().sources.landslide.highestClass;
+  assert.equal(h([50, 20, 3, 2, 0], 100, 0.03), 3 - 1);
+  assert.equal(h([50, 20, 3, 2, 1], 100, 0.03), 3);   // high + very high together reach 3%
+  assert.equal(h([50, 20, 3, 0, 1], 100), 4);         // METEOR: any pixel counts
+  assert.equal(h([0, 1, 0, 0, 0], 100, 0.03), 1);
+  assert.equal(h([0, 0, 0, 0, 0], 100, 0.03), -1);
+});

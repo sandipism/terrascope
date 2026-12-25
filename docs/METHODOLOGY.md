@@ -38,7 +38,7 @@ All curves are piecewise-linear between the listed points (see `model.js`).
 
 | Factor | Indicator | Data | Scoring |
 |---|---|---|---|
-| Hazard | Landslide susceptibility | METEOR 2020 rainfall- & earthquake-triggered maps (~90 m) | Worse of the two classes: very low 100 · low 80 · medium 55 · high 25 · very high 5; capped at (nearby class score + 30) if a higher class lies within 500 m; −10 if BIPAD records precisely-located landslides within 1 km. If the map is unavailable: slope proxy (90th-percentile slope; quality 0.35). |
+| Hazard | Landslide susceptibility | Rainfall: Durham University 2024 (~60 m), METEOR 2020 where Durham has no data; earthquake: METEOR 2020 (~90 m) | Worse of the two classes: very low 100 · low 80 · medium 55 · high 25 · very high 5; capped at (nearby class score + 30) if a higher class lies within 500 m (on the Durham map: covers at least 3% of that area); −10 if BIPAD records precisely-located landslides within 1 km. If the map is unavailable: slope proxy (90th-percentile slope; quality 0.35). |
 | Hazard | Flood exposure | OSM rivers/streams + 30 m elevation; METEOR 1-in-100-year river flood depth (~90 m) | The **worse** of two estimates. (a) River and stream are scored separately and the worse counts; each takes the safer of height above the channel (0 m→5, 2→20, 5→50, 10→75, 20→95) and distance (0→5, 50→30, 150→60, 300→80, 600 m→95); −10 if lower than surroundings. (b) Flood map: under 0.5 m 35 · 0.5–1 m 20 · 1–2 m 10 · over 2 m or permanent water 5 · dry but within 120 m of mapped flooding 55. "Dry" never raises the score. −10 if precise flood/inundation records within 1 km. |
 | Access | Road, main road, public transport | OSM | Distance decay (road: 50 m→100, 250 m→72, 1 km→35, 3 km→5). Residential 0.6/0.25/0.15; commercial 0.4/0.4/0.2; industrial 0.3/0.6/0.1; agriculture road 0.6 + main road 0.4. |
 | Amenities | School, hospital, clinic, market, pharmacy, bank, fire station; activity centre | OSM | Distance decay per facility; commercial uses an activity-centre count (schools, banks, markets, clinics, pharmacies within 2 km); industrial uses fire station 0.45 (≤3 km → 100, 15 km → 40), hospital 0.35, market 0.2. |
@@ -84,7 +84,7 @@ Good access or amenities cannot offset hazards or legal restrictions:
   searched to 10 km for this reason; if that wider search fails, the indicator is left out as unknown.
 - Missing flood data, and a landslide score estimated from slope because the map is down, are both shown as warnings.
 - Confidence = Σ(factor weight × coverage × source quality) / Σ weights. High ≥ 70, Medium 45–69, Low < 45.
-- Source quality: METEOR map 0.7, slope proxy 0.35, flood proxy 0.5, flood map 0.6, OSM 0.75 (absent 0.5), slope 0.6,
+- Source quality: landslide maps 0.7, slope proxy 0.35, flood proxy 0.5, flood map 0.6, OSM 0.75 (absent 0.5), slope 0.6,
   OSM land use 0.6, derived land use 0.4, climate proxy 0.4, NARC 0.7, SoilGrids 0.45 (0.3 if nearest cell).
 
 ## 6. Data sources and resolution
@@ -92,7 +92,8 @@ Good access or amenities cannot offset hazards or legal restrictions:
 | Data | Source | Resolution / notes | Licence |
 |---|---|---|---|
 | Elevation, slope | AWS Terrain Tiles (SRTM for Nepal) | ~30 m | Open (attribution) |
-| Landslide susceptibility | METEOR project, British Geological Survey, 2020 ([rainfall](https://doi.org/10.5281/zenodo.18891753), [earthquake](https://doi.org/10.5281/zenodo.18892781)); classed tiles kept in `data/landslide` | 90 m regional model | ODbL |
+| Landslide susceptibility, rainfall | [Kincey et al. 2024](https://doi.org/10.5281/zenodo.8307964), Durham University and partners; classed tiles kept in `data/landslide` (class limits set by TerraScope, see its README) | 30 m model, stored at ~60 m | CC BY 4.0 |
+| Landslide susceptibility, earthquake (and rainfall gaps) | METEOR project, British Geological Survey, 2020 ([rainfall](https://doi.org/10.5281/zenodo.18891753), [earthquake](https://doi.org/10.5281/zenodo.18892781)); classed tiles kept in `data/landslide` | 90 m regional model | ODbL |
 | River flood depth, 1-in-100-year | METEOR project (Fathom), 2019; tiles prepared by [Khola](https://github.com/bisheshkhanal036-afk/khola), kept in `data/flood` | ~90 m regional model | ODbL |
 | Roads, waterways, facilities, land use, protected areas | OpenStreetMap via Overpass | Volunteer-mapped; completeness varies | ODbL |
 | Disaster records | BIPAD portal (Govt. of Nepal) | Points; many at ward/municipality centres | Public portal |
@@ -104,8 +105,8 @@ Good access or amenities cannot offset hazards or legal restrictions:
 1. **Flood map is a coarse regional model.** METEOR (~90 m) covers river floods only. It and the river proxy both miss
    flash floods, debris flows, GLOFs and urban drainage flooding, and flood defences may not be represented.
    The scores and caps given to its depth classes are provisional.
-2. **WRRDC landslide map removed** (it could not be loaded from Earth Engine). Landslide susceptibility now
-   relies on one source (METEOR 2020, ~90 m) without independent corroboration.
+2. **Landslide maps separate slides only moderately** (0.69 for Durham and 0.65 for METEOR earthquake, where 0.5 is
+   chance, against landslides mapped in Far-Western Nepal; see `data/landslide/README.md`). Class limits are TerraScope's.
 3. **Seismic hazard is not differentiated**; all of Nepal is high-seismic (NBC 105 applies everywhere).
 4. **Climate** is an elevation proxy; rainfall, temperature and growing-season data are not used.
 5. **Legal restrictions** are limited to protected areas mapped in OpenStreetMap; zoning, setbacks, river

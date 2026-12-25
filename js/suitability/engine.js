@@ -31,9 +31,9 @@
       const near = Math.max(L.rainNearby ?? -1, L.quakeNearby ?? -1);
       let s = m.curves.landslideClass[worst];
       if (near > worst) s = Math.min(s, m.curves.landslideClass[near] + 30);
-      const parts = [L.rain != null ? `rainfall-triggered ${cls[L.rain].toLowerCase()}` : null, L.quake != null ? `earthquake-triggered ${cls[L.quake].toLowerCase()}` : null].filter(Boolean);
+      const parts = [L.rain != null ? `rainfall-triggered ${cls[L.rain].toLowerCase()}${L.rainSource ? `, ${L.rainSource} map` : ''}` : null, L.quake != null ? `earthquake-triggered ${cls[L.quake].toLowerCase()}` : null].filter(Boolean);
       return Object.assign(ind('landslide', 'Landslide susceptibility', s - recordPenalty, m.quality.landslideMap,
-        `${cls[worst]} at the site (${parts.join(', ')})${near > worst ? `; ${cls[near].toLowerCase()} within 500 m` : ''}${recordPenalty ? '; landslides recorded within 1 km' : ''}`), { worst, near });
+        `${cls[worst]} at the site (${parts.join('; ')})${near > worst ? `; ${cls[near].toLowerCase()} within 500 m` : ''}${recordPenalty ? '; landslides recorded within 1 km' : ''}`), { worst, near });
     }
     if (P.terrain) {
       return Object.assign(ind('landslide', 'Landslide (slope proxy)', ramp(P.terrain.slopeP90, m.curves.landslideSlopeProxy) - recordPenalty, m.quality.landslideSlopeProxy,
@@ -301,7 +301,7 @@
   }
 
   const SOURCE_LABELS = {
-    dem: 'Elevation & slope (Terrain Tiles, ~30 m)', landslide: 'Landslide susceptibility (METEOR, ~90 m)',
+    dem: 'Elevation & slope (Terrain Tiles, ~30 m)', landslide: 'Landslide susceptibility (Durham ~60 m, METEOR ~90 m)',
     floodmap: 'River flood map (METEOR, ~90 m)', osm: 'Roads & waterways (OpenStreetMap)', amenities: 'Amenities (OpenStreetMap)', incidents: 'Disaster records (BIPAD)',
     soilgrids: 'Soil properties (SoilGrids, 250 m)', narc: 'Soil fertility (NARC, cropland only)', landuse: 'Land use & protected areas (OpenStreetMap)',
     power: 'Transmission lines & substations (OpenStreetMap)', future: 'Planned & under-construction projects'

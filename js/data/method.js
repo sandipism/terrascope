@@ -166,6 +166,23 @@
       surroundingsRadiusM: 500,
       maps: [
         {
+          id: 'durham-rain',
+          label: 'Rainfall-triggered landslide susceptibility (Durham University)',
+          shortLabel: 'Durham rainfall',
+          tiles: './data/landslide/durham/{z}/{x}/{y}.png',
+          maxZoom: 10, tileSize: 512,
+          minNearbyShare: 0.03, // ignore stray steep pixels (river banks, embankments) on this finer map
+          classes: [
+            { label: 'Very low', rgb: [203, 203, 203] }, { label: 'Low', rgb: [255, 212, 58] }, { label: 'Medium', rgb: [252, 170, 143] },
+            { label: 'High', rgb: [188, 152, 0] }, { label: 'Very high', rgb: [168, 112, 117] }
+          ],
+          citation: 'Kincey et al. (2024), National-scale rainfall-triggered landslide susceptibility in Nepal, Durham University and partners. Classes set by TerraScope.',
+          url: 'https://doi.org/10.5281/zenodo.8307964',
+          licence: 'CC BY 4.0',
+          resolution: '30 m model, stored here at about 60 m',
+          attribution: 'Landslide susceptibility: <a href="https://doi.org/10.5281/zenodo.8307964">Kincey et al. 2024</a> (CC BY 4.0)'
+        },
+        { // used only where the Durham map has no data (mostly flat ground) or cannot be read
           id: 'meteor-rain',
           label: 'Rainfall-triggered landslide susceptibility (METEOR)',
           shortLabel: 'METEOR rainfall',

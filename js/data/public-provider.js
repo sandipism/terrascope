@@ -204,6 +204,8 @@
     const R = cfg.surroundingsRadiusM;
     const facts = [], observations = [], evidence = [];
     let lead = null;
+    const durham = ls.find(e => e.map.id === 'durham-rain');
+    const durhamHere = !!(durham && durham.status === 'ok' && durham.result.classIndex >= 0);
     ls.forEach(entry => {
       const m = entry.map;
       const cls = i => (i >= 0 ? m.classes[i].label : 'No data');
@@ -222,15 +224,18 @@
         return;
       }
       const r = entry.result;
+      const spare = m.id === 'meteor-rain' && durhamHere; // shown for comparison only
       if (!lead && r.classIndex >= 0) lead = { m, r };
       facts.push({
         label: `${m.label} at the site`,
         value: `${cls(r.classIndex)}${r.value != null ? ` (model value ${r.value.toFixed(3)})` : ''}`,
-        note: 'Class as shown on the published map.'
+        note: spare ? 'For comparison only: the Durham map covers this place and is used for the score.'
+          : m.id === 'durham-rain' ? (r.classIndex >= 0 ? 'Classes set by TerraScope from how often landslides were mapped at each model value.' : 'This map leaves out some flat ground; the METEOR map is used instead.')
+            : 'Class limits estimated from the published map.'
       });
       const shares = r.shares.map((sh, i) => ({ sh, i })).filter(x => x.sh >= 0.01).reverse();
       facts.push({ label: `${m.shortLabel} within ${R} m`, value: shares.length ? shares.map(x => `${m.classes[x.i].label} ${Math.round(x.sh * 100)}%`).join(' · ') : 'No data' });
-      if (r.highestIndex > r.classIndex && r.classIndex >= 0) {
+      if (!spare && r.highestIndex > r.classIndex && r.classIndex >= 0) {
         observations.push(`On the ${m.shortLabel} map, ground within ${R} m includes a higher class (${cls(r.highestIndex)}) than the site itself. Check the slopes above and below the plot.`);
       }
     });
@@ -502,6 +507,22 @@
      Site profile: the raw measurements the suitability model scores. Every field is
      null when its source failed or has no data, so missing data is never read as safe.
      --------------------------------------------------------------------------- */
+  /* Rainfall: Durham, or METEOR where Durham has no value. Surroundings follow Durham wherever it has any data nearby. */
+  function combineLandslide(durham, meteor, quake, method) {
+    const at = r => (r && r.classIndex >= 0 ? r.classIndex : null);
+    const around = r => (r && r.highestIndex >= 0 ? r.highestIndex : null);
+    const filled = at(durham) == null && at(meteor) != null;
+    const rain = filled ? at(meteor) : at(durham);
+    if (rain == null && at(quake) == null) return null;
+    return {
+      rain, quake: at(quake),
+      rainNearby: around(durham) == null ? around(meteor) : Math.max(around(durham), rain ?? -1),
+      quakeNearby: around(quake),
+      rainSource: rain == null ? null : filled ? 'METEOR' : 'Durham',
+      classes: method.landslide.maps[0].classes.map(c => c.label)
+    };
+  }
+
   function buildProfile({ site, outline, terrain, dem, osm, measure, settled, method }) {
     const ok = k => settled[k].status === 'fulfilled';
     const val = k => (ok(k) ? settled[k].value : null);
@@ -520,14 +541,8 @@
     const ls = val('landslide');
     if (ls && ls.length && ls.every(e => e.status === 'error')) P.sources.landslide = `Map could not be read: ${ls[0].error}`;
     if (ls) {
-      const get = id => { const e = ls.find(x => x.map.id === id); return e && e.status === 'ok' && e.result.classIndex >= 0 ? e.result : null; };
-      const rain = get('meteor-rain'), quake = get('meteor-eq');
-      P.landslide = (rain || quake) ? {
-        rain: rain ? rain.classIndex : null, quake: quake ? quake.classIndex : null,
-        rainNearby: rain ? rain.highestIndex : null, quakeNearby: quake ? quake.highestIndex : null,
-        classes: method.landslide.maps.find(m => m.id === 'meteor-rain').classes.map(c => c.label),
-        value: rain ? rain.value : null
-      } : null;
+      const get = id => { const e = ls.find(x => x.map.id === id); return e && e.status === 'ok' ? e.result : null; };
+      P.landslide = combineLandslide(get('durham-rain'), get('meteor-rain'), get('meteor-eq'), method);
     } else P.landslide = null;
 
     /* One OpenStreetMap download can fail while the other works: report them separately. */
@@ -601,6 +616,7 @@
   }
 
   TS.providers = TS.providers || {};
+  TS.providers.combineLandslide = combineLandslide;
   TS.providers.createPublicProvider = function createPublicProvider(opts = {}) {
     const method = opts.method || TS.method;
     const steps = ['Locating the site', 'Loading terrain, hazard, soil and map data', 'Searching a wider area', 'Measuring distances and slopes', 'Scoring suitability'];

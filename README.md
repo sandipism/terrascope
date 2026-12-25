@@ -27,7 +27,7 @@ js/data/public-provider.js    Runs all data sources, builds the site profile
 js/data/sources/*             Terrain Tiles, OpenStreetMap/Overpass, METEOR, BIPAD, NARC, SoilGrids
 js/data/analysis/*            Slope/terrain statistics, distances
 data/flood/                   River flood depth tiles (METEOR, ODbL; see its README)
-data/landslide/               Landslide susceptibility tiles (METEOR, ODbL; see its README)
+data/landslide/               Landslide susceptibility tiles (Durham, CC BY 4.0; METEOR, ODbL; see its README)
 tests/                        Automated tests (npm install, then npm test)
 js/data/method.js             Data-source settings (radii, relays, layers)
 docs/METHODOLOGY.md           Scoring method, thresholds, sources, limitations
@@ -54,8 +54,10 @@ Scores change in this version; compare reports only within one version.
 - **Panel and report** always show the site that was analysed, and a parcel is dropped when the site leaves it.
 - **Data loading:** files jsDelivr refuses (the data is over its 50 MB package limit) are read from GitHub instead, and
   roads and rivers survive a facilities failure, and the reverse.
-- **Landslide maps** are read from a copy in `data/landslide`, made from METEOR's official Zenodo release, because
-  METEOR's own map server was down. If they cannot be read, a warning says that the score is a rough estimate from slope.
+- **Landslide maps** are kept in `data/landslide`, because METEOR's own map server was down. Rainfall-triggered
+  susceptibility now comes from Durham University (Kincey et al. 2024), with METEOR where it has no data;
+  earthquake-triggered susceptibility stays METEOR. If they cannot be read, a warning says that the score is a rough
+  estimate from slope.
 - The flood and landslide maps need the app to be served over http(s); opened as a local file they are reported as unavailable.
 
 ## Tests

@@ -20,8 +20,8 @@
     ],
     overlays: [
       { id: 'landslide', label: 'Landslide susceptibility (rain)', kind: 'tiles', opacity: 0.6, maxNativeZoom: 11, tileSize: 512, zoomOffset: -1, minNativeZoom: 5,
-        url: './data/landslide/rain/{z}/{x}/{y}.png',
-        attribution: 'Landslide susceptibility: METEOR (ODbL)',
+        url: './data/landslide/durham/{z}/{x}/{y}.png',
+        attribution: 'Landslide susceptibility: Kincey et al. 2024, Durham (CC BY 4.0)',
         legend: [['Very low', '#cbcbcb'], ['Low', '#ffd43a'], ['Medium', '#fcaa8f'], ['High', '#bc9800'], ['Very high', '#a87075']] },
       { id: 'flood', label: 'River flood, 1-in-100-year', kind: 'tiles', opacity: 0.7, maxNativeZoom: 11, tileSize: 512, zoomOffset: -1, minNativeZoom: 5,
         url: './data/flood/{z}/{x}/{y}.png', attribution: 'River flood depth: METEOR (ODbL), tiles by Khola',

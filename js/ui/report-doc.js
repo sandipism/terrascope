@@ -105,13 +105,13 @@
 
 <h2>8. Limitations</h2><ul>
 <li>Flood exposure is the worse of two estimates: distance and height above mapped rivers and streams (30 m elevation data), and the METEOR 1-in-100-year river flood model (2019, about 90 m). Neither covers flash floods, debris flows, glacial lake outbursts or urban drainage flooding. "No flooding modelled" does not mean safe.</li>
-<li>Landslide susceptibility uses the METEOR 2020 regional maps (~90 m). The WRRDC map was removed because it could not be loaded, so no second, more recent landslide map corroborates the result.</li>
+<li>Landslide susceptibility takes the worse of two regional models: rainfall-triggered (Durham University, Kincey et al. 2024, about 60 m here; METEOR 2020 where it has no data) and earthquake-triggered (METEOR 2020, about 90 m). TerraScope set the class limits; neither source publishes them as numbers. The maps show where slides are more likely to start, not where debris may travel.</li>
 <li>Seismic hazard is not differentiated: all of Nepal is high-seismic. Build to the National Building Code (NBC 105).</li>
 <li>OpenStreetMap coverage varies; a missing road or facility may be unmapped. Distances are straight-line, not travel time.</li>
 <li>Soil data are modelled (SoilGrids 250 m) or cropland-only (NARC). They do not replace a geotechnical investigation.</li>
 <li>Legal title, zoning, setbacks and protected-area rules are not verified. Check with the municipality, Land Revenue Office and Survey Office.</li>
 <li>Weights and thresholds are provisional and should be reviewed for the intended application.</li></ul>
-<footer>TerraScope ${esc(window.TERRASCOPE_VERSION || '')} · Data © OpenStreetMap contributors (ODbL), METEOR (ODbL), ISRIC SoilGrids (CC-BY 4.0), NARC, BIPAD, Esri/AWS Terrain Tiles.</footer>
+<footer>TerraScope ${esc(window.TERRASCOPE_VERSION || '')} · Data © OpenStreetMap contributors (ODbL), METEOR (ODbL), Kincey et al. 2024 (CC BY 4.0), ISRIC SoilGrids (CC-BY 4.0), NARC, BIPAD, Esri/AWS Terrain Tiles.</footer>
 </body></html>`;
   }
 

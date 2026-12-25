@@ -74,9 +74,11 @@ test('the stored landslide maps give the published class at known places, with n
     const maps = await TerraScope.sources.landslide.screen(la, lo, TerraScope.method.landslide);
     return maps.map(m => (m.status === 'ok' ? m.result.classIndex : m.status));
   }, [lat, lon]);
-  // [rainfall, earthquake]: 0 very low … 4 very high, from the source rasters (index values in brackets)
-  assert.deepEqual(await read(28.38, 82.65), [4, 4]);   // Rolpa (0.904, 0.818)
-  assert.deepEqual(await read(27.704, 85.31), [1, 0]);  // Kathmandu, New Road (0.398, 0.258)
-  assert.deepEqual(await read(27.95, 84.85), [3, 2]);   // Dhading (0.703, 0.582)
-  assert.deepEqual(await read(26.0, 84.0), [-1, -1]);   // India: no data
+  // [Durham rainfall, METEOR rainfall, METEOR earthquake]: 0 very low … 4 very high, from the source rasters (index values in brackets)
+  assert.deepEqual(await read(28.38, 82.65), [2, 4, 4]);   // Rolpa (0.251, 0.904, 0.818)
+  assert.deepEqual(await read(27.704, 85.31), [1, 1, 0]);  // Kathmandu, New Road (0.203, 0.398, 0.258)
+  assert.deepEqual(await read(27.95, 84.85), [2, 3, 2]);   // Dhading (0.291, 0.703, 0.582)
+  assert.deepEqual(await read(26.0, 84.0), [-1, -1, -1]);   // India: no data
+  const [durham, meteor] = await read(27.69, 85.302);  // Teku: flat, only METEOR has data
+  assert.equal(durham, -1); assert.ok(meteor >= 0);
 });
