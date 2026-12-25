@@ -60,6 +60,13 @@ Scores change in this version; compare reports only within one version.
   estimate from slope.
 - The flood and landslide maps need the app to be served over http(s); opened as a local file they are reported as unavailable.
 
+### 2.5.1
+
+- A link with unusable coordinates shows a message instead of crashing; reversed ones are put right.
+- A named project mapped in several pieces is listed once, at its nearest piece.
+- Opened sections and the scroll position are kept when switching between uses.
+- A parcel whose lines cross cannot be finished.
+
 ## Tests
 
 ```bash
